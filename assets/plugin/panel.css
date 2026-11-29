@@ -404,6 +404,29 @@
   font-weight: 700;
 }
 
+.se-note strong {
+  font-weight: 700;
+}
+
+.se-panel #se-results > .se-note {
+  margin-top: var(--es-space-12);
+}
+
+.se-table-block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--es-space-6);
+}
+
+.se-table-block .se-table-wrap {
+  width: 100%;
+}
+
+.se-table .se-row-key td {
+  font-weight: 700;
+}
+
 .se-sg-body {
   display: flex;
   flex-direction: column;

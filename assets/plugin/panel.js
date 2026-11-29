@@ -21,9 +21,9 @@
     var STAGES = {
         queued: 'Queued',
         start: 'Starting',
-        plan: 'Reading the article',
+        plan: 'Reading the story',
         fetch: 'Pulling the stats',
-        design: 'Choosing add-ons and writing headlines',
+        design: 'Building the graphics and the suggestions',
         render: 'Drawing the graphics',
         finished: 'Finishing up'
     };
@@ -39,7 +39,10 @@
         leaderboard: 'Leaderboard',
         key_numbers: 'By the numbers',
         context_card: 'Status card',
-        table: 'Stats table',
+        table: 'Table',
+        timeline: 'Timeline',
+        voices: 'Who said what',
+        statline: 'Stat line',
         claim_card: 'Claim check',
         turning_point: 'Turning point',
         history_strip: 'History chart'
@@ -172,7 +175,7 @@
 
     function setBusy(busy) {
         runBtn.disabled = busy || panel.getAttribute('data-configured') !== '1';
-        runBtn.textContent = busy ? 'Working…' : (state.result ? 'Run again' : 'Find stat add-ons');
+        runBtn.textContent = busy ? 'Working…' : (state.result ? 'Run again' : 'Find add-ons');
     }
 
     function start(fresh) {
@@ -232,10 +235,10 @@
 
     var SECTIONS = {
         fix: { title: 'Figures to fix', hint: 'Numbers in your draft that the data disagrees with' },
-        writing: { title: 'Writing suggestions', hint: 'Sentences backed by the data, ready to drop into the text' },
-        graphic: { title: 'Graphics', hint: 'Full-size infographics for the main points of the story' },
+        writing: { title: 'Writing suggestions', hint: 'Facts that size the story’s moments, ready to drop into the text' },
+        graphic: { title: 'Graphics', hint: 'Full-size infographics that tell the story' },
         widget: { title: 'Widgets', hint: 'Small stat strips that sit right after one sentence' },
-        table: { title: 'Tables', hint: 'Stats tables for readers who want the detail' }
+        table: { title: 'Tables', hint: 'Rows for readers who want the detail, as a table or as a graphic' }
     };
 
     var TYPE_NAMES = {
@@ -303,6 +306,9 @@
         var gone = dismissed();
         var live = liveAddons(r);
         resultsEl.appendChild(summary(r, live));
+        if (r.note) {
+            resultsEl.appendChild(noteLine(r.note));
+        }
         var checks = checksSection(r.checks || []);
         if (checks) {
             resultsEl.appendChild(checks);
@@ -341,10 +347,20 @@
             }));
         }
         resultsEl.appendChild(h('p', { class: 'se-foot' }, [
-            'Numbers come from the ES stats service (MySportsFeeds, nflverse, Retrosheet) and are computed by code, not written by AI. ',
+            'Timelines, quotes and stat lines use only what the article says. Statistics come from the ES stats service (MySportsFeeds, nflverse, Retrosheet) and are computed by code, not written by AI. ',
             h('button', { type: 'button', class: 'se-link', text: 'Run fresh', onclick: function () { start(true); } }),
             ' ignores the saved result.'
         ]));
+    }
+
+    function noteLine(text) {
+        return h('p', { class: 'se-badge se-note' }, [h('strong', { text: 'Note: ' }), text]);
+    }
+
+    function disputedLine(list) {
+        return h('p', { class: 'se-badge se-badge-writer', text: 'Uses a figure the data disagrees with: ' + list.map(function (d) {
+            return 'the article says ' + d.article_value + (d.data_value ? ', the data says ' + d.data_value : '');
+        }).join('; ') + '. See “Figures to fix”.' });
     }
 
     function jumpChip(key, n) {
@@ -377,6 +393,9 @@
         }
         if (r.focus) {
             lines.push(h('p', { class: 'se-sum-line' }, [h('strong', { text: 'Your focus: ' }), r.focus]));
+        }
+        if (r.story_only) {
+            lines.push(h('p', { class: 'se-sum-line', text: 'No stats cover this story, so everything here comes from the article itself.' }));
         }
         var checked = (r.checks || []).length;
         if (checked && !counts.fix) {
@@ -526,11 +545,24 @@
         });
     }
 
+    function starter(pick) {
+        return pick.indexOf('…') < 0 ? pick : pick.split('…')[0].trim() + ' ';
+    }
+
     function askBox() {
         var msg = h('p', { class: 'se-msg', hidden: true });
         var ta = h('textarea', {
-            rows: '2', class: 'se-input',
-            placeholder: 'e.g. “A graphic on the Cowboys’ penalties this season” or “Compare this team with the 2022 Cardinals: 1-3, 15.5 points a game”'
+            rows: '3', class: 'se-input', maxlength: '1200',
+            placeholder: 'e.g. “A timeline of the trade talks” or “Show these calls: Week 3 vs DEN, holding on the winning drive; Week 7 at LAC, a late hit that kept a drive alive”'
+        });
+        var chips = ASK_PICKS.map(function (p) {
+            return h('button', {
+                type: 'button', class: 'se-chip', text: p,
+                onclick: function () {
+                    ta.value = starter(p);
+                    ta.focus();
+                }
+            });
         });
         var btn = h('button', {
             type: 'button', class: 'se-btn se-btn-primary', text: 'Make it',
@@ -549,14 +581,17 @@
         });
         return h('div', { class: 'se-ask' }, [
             h('p', { class: 'se-ask-title', text: 'Ask for another graphic' }),
-            h('p', { class: 'se-ask-sub', text: 'Describe what you want: a stat, a span of games, a comparison. You can include your own figures (from a past season, say); graphics that use them are marked so you can double-check them.' }),
+            h('p', { class: 'se-ask-sub', text: 'Ask about the story: a timeline, the reactions, a stat line, a comparison, a before and after. You can list your own facts (week, game, what happened) and they will be drawn and marked as yours.' }),
+            h('div', { class: 'se-chips' }, chips),
             ta,
             h('div', { class: 'se-actions' }, [btn]),
             msg
         ]);
     }
 
-    var SUGGEST_LABELS = { add: 'Add a stat', sharpen: 'Sharpen a claim', box: 'Key stats box' };
+    var ASK_PICKS = ['A timeline of how it unfolded', 'Who said what', 'The article’s numbers as a stat line', 'Before and after …', 'Compare … with …'];
+
+    var SUGGEST_LABELS = { add: 'Add a fact', sharpen: 'Sharpen a claim', box: 'Key stats box', recap: 'What happened' };
 
     function suggestionsSection(list) {
         var gone = dismissed();
@@ -577,7 +612,7 @@
                 h('p', { class: 'se-sg-old' }, [h('span', { class: 'se-sg-tag', text: 'Instead of' }), '“' + s.quote + '”']),
                 h('p', { class: 'se-sg-new' }, [h('span', { class: 'se-sg-tag', text: 'Write' }), s.text])
             ]);
-        } else if (s.type === 'box') {
+        } else if (s.type === 'box' || s.type === 'recap') {
             body = h('div', { class: 'se-sg-body se-sg-box' }, [
                 h('p', { class: 'se-sg-box-title', text: s.title }),
                 h('ul', {}, (s.items || []).map(function (t) { return h('li', { text: t }); }))
@@ -610,6 +645,7 @@
                     onclick: function () { jumpTo(s.quote || s.anchor, s.block); }
                 }, [(s.type === 'sharpen' ? 'In: “' : 'After: “') + s.anchor.slice(0, 70) + (s.anchor.length > 70 ? '…' : '') + '”']) : null
             ]),
+            s.disputed && s.disputed.length ? disputedLine(s.disputed) : null,
             body,
             s.why ? h('p', { class: 'se-why', text: s.why }) : null,
             actions,
@@ -864,7 +900,7 @@
             return;
         }
         var newBlocks;
-        if (s.type === 'box') {
+        if (s.type === 'box' || s.type === 'recap') {
             newBlocks = [
                 wp.blocks.createBlock('core/paragraph', { content: '<strong>' + esc(s.title) + '</strong>' }),
                 wp.blocks.createBlock('core/list', {}, (s.items_html || []).map(function (li) {
@@ -911,13 +947,17 @@
             ]);
         }
         if (a.kind === 'table' && a.table) {
-            return h('div', { class: 'se-table-wrap' }, [
-                h('table', { class: 'se-table' }, [
-                    h('thead', {}, [h('tr', {}, a.table.header.map(function (c) { return h('th', { text: c }); }))]),
-                    h('tbody', {}, a.table.body.map(function (row) {
-                        return h('tr', {}, row.map(function (c) { return h('td', { text: c }); }));
-                    }))
-                ])
+            var marked = a.table.highlight || [];
+            return h('div', { class: 'se-table-block' }, [
+                h('div', { class: 'se-table-wrap' }, [
+                    h('table', { class: 'se-table' }, [
+                        h('thead', {}, [h('tr', {}, a.table.header.map(function (c) { return h('th', { text: c }); }))]),
+                        h('tbody', {}, a.table.body.map(function (row, i) {
+                            return h('tr', { class: marked[i] ? 'se-row-key' : null }, row.map(function (c) { return h('td', { text: c }); }));
+                        }))
+                    ])
+                ]),
+                a.image ? h('a', { href: a.image.url, target: '_blank', rel: 'noopener', class: 'se-link', text: 'See it as a graphic' }) : null
             ]);
         }
         return null;
@@ -925,7 +965,9 @@
 
     function fieldsFor(a) {
         if (a.kind === 'table') {
-            return [['caption', 'Caption']];
+            return a.image
+                ? [['caption', 'Title line'], ['kicker', 'Kicker (graphic)'], ['headline', 'Headline (graphic)'], ['headline_accent', 'Headline accent (graphic)']]
+                : [['caption', 'Title line']];
         }
         if (a.size === 'widget') {
             return [['kicker', 'Kicker'], ['caption', 'Caption under the image'], ['alt', 'Alt text']];
@@ -950,27 +992,33 @@
             versus: ['Per game instead of totals', 'Compare with last season instead', 'Use these stats: …'],
             compare: ['Per game instead of totals', 'Add last season for comparison'],
             key_numbers: ['Use more telling stats', 'Use these numbers: …'],
-            table: ['Only the last 5 games', 'Fewer columns: keep …'],
+            table: ['Only the last 5 games', 'Fewer columns: keep …', 'Mark the row for …'],
             status: [],
             context: [],
+            timeline: ['Fewer steps', 'Start earlier in the story', 'Add what comes next', 'Make a different moment the key one: …', 'Add these events: …'],
+            voices: ['Shorter parts of each quote', 'Only … and …', 'Add another voice: …', 'Split them by side'],
+            statline: ['Compare with the season average', 'Compare with last season', 'Use these numbers: …'],
             claim: ['Use different numbers: …', 'Quote a different line: …', 'Make the verdict more cautious'],
             turning_point: ['Split at a different date: …', 'Show more games before', 'Use a different stat: …'],
             history: ['Use a different stat: …', 'Go back fewer seasons']
         };
+        if (a.recipe === 'table' && (a.refs || []).length) {
+            return ['Fewer rows', 'Add a row: …', 'Mark the row for …', 'Fewer columns: keep …'];
+        }
         return picks[a.recipe] || [];
     }
 
     function changeBox(a) {
         var msg = h('p', { class: 'se-msg', hidden: true });
         var ta = h('textarea', {
-            rows: '2', class: 'se-input',
-            placeholder: 'e.g. “Use Weeks 8 to 10 and label each bar with the starting QB”'
+            rows: '2', class: 'se-input', maxlength: '1200',
+            placeholder: 'e.g. “Start with the injury, drop the last step” or “Use Weeks 8 to 10”'
         });
         var chips = quickPicks(a).map(function (p) {
             return h('button', {
                 type: 'button', class: 'se-chip', text: p,
                 onclick: function () {
-                    ta.value = p.replace('…', '').trim() + (p.indexOf('…') >= 0 ? ' ' : '');
+                    ta.value = starter(p);
                     ta.focus();
                 }
             });
@@ -992,7 +1040,7 @@
         });
         return h('details', { class: 'se-change' }, [
             h('summary', { text: 'Change this ' + (typeOf(a) === 'table' ? 'table' : typeOf(a) === 'widget' ? 'widget' : 'graphic') }),
-            h('p', { class: 'se-change-sub', text: 'Tell the tool what to change: the games, the stat, a comparison, labels. It redraws it from the same data with the same number checks, in about half a minute.' }),
+            h('p', { class: 'se-change-sub', text: 'Tell the tool what to change: the steps, the quotes, the games, the stat, a comparison, the words. It redraws it with the same checks, in about half a minute.' }),
             chips.length ? h('div', { class: 'se-chips' }, chips) : null,
             ta,
             h('div', { class: 'se-actions' }, [btn]),
@@ -1008,7 +1056,8 @@
         var type = typeOf(a);
         var editor = h('details', { class: 'se-edit' }, [h('summary', { text: 'Edit the words' })]);
         fieldsFor(a).forEach(function (f) {
-            var value = f[0] === 'caption' ? (a.caption || (a.text && a.text.caption) || '')
+            var value = f[0] === 'caption' && type === 'table' ? ((a.text && a.text.caption) || '')
+                : f[0] === 'caption' ? (a.caption || (a.text && a.text.caption) || '')
                 : f[0] === 'alt' ? (a.alt || (a.text && a.text.alt) || '')
                 : ((a.text && a.text[f[0]]) || '');
             var input = f[0] === 'subhead' || f[0] === 'alt' || f[0] === 'caption'
@@ -1018,9 +1067,9 @@
             inputs[f[0]] = input;
             editor.appendChild(h('label', { class: 'se-field' }, [h('span', { text: f[1] }), input]));
         });
-        if (a.kind === 'image') {
+        if (a.kind === 'image' || a.image) {
             editor.appendChild(h('button', {
-                type: 'button', class: 'se-btn', text: 'Update graphic',
+                type: 'button', class: 'se-btn', text: a.kind === 'table' ? 'Update table' : 'Update graphic',
                 onclick: function (ev) { rerender(a, inputs, ev.target, msg); }
             }));
         }
@@ -1028,9 +1077,13 @@
         var where = a.placement || {};
         var actions = h('div', { class: 'se-actions' }, [
             h('button', {
-                type: 'button', class: 'se-btn se-btn-primary', text: inserted ? 'Inserted ✓ Insert again' : 'Insert at suggested spot',
+                type: 'button', class: 'se-btn se-btn-primary', text: inserted ? 'Inserted ✓ Insert again' : (type === 'table' ? 'Insert as table' : 'Insert at suggested spot'),
                 onclick: function (ev) { insert(a, inputs, 'suggested', ev.target, msg); }
             }),
+            type === 'table' && a.image ? h('button', {
+                type: 'button', class: 'se-btn', text: 'Insert as graphic',
+                onclick: function (ev) { insert(a, inputs, 'suggested', ev.target, msg, true); }
+            }) : null,
             hasBlockEditor() ? h('button', {
                 type: 'button', class: 'se-btn', text: 'Insert after selected block',
                 onclick: function (ev) { insert(a, inputs, 'selected', ev.target, msg); }
@@ -1061,7 +1114,13 @@
             ]));
         }
         if (a.writer_figures) {
-            badges.push(h('p', { class: 'se-badge se-badge-writer', text: 'Uses your own figures. They are not checked against the data, so double-check them.' }));
+            badges.push(h('p', { class: 'se-badge se-badge-writer', text: 'Uses your own facts or figures. They are not checked against the data, so double-check them.' }));
+        }
+        if (a.note) {
+            badges.push(noteLine(a.note));
+        }
+        if (a.disputed && a.disputed.length) {
+            badges.push(disputedLine(a.disputed));
         }
 
         return h('div', { class: 'se-card se-card-' + type + (inserted ? ' se-card-used' : ''), 'data-addon': a.id }, [
@@ -1193,11 +1252,14 @@
     }
 
     function tableBlock(a, caption) {
+        var marked = a.table.highlight || [];
         return wp.blocks.createBlock('core/table', {
             hasFixedLayout: false,
             head: [{ cells: a.table.header.map(function (c) { return { content: esc(c), tag: 'th' }; }) }],
-            body: a.table.body.map(function (row) {
-                return { cells: row.map(function (c) { return { content: esc(c), tag: 'td' }; }) };
+            body: a.table.body.map(function (row, i) {
+                return { cells: row.map(function (c) {
+                    return { content: marked[i] && c ? '<strong>' + esc(c) + '</strong>' : esc(c), tag: 'td' };
+                }) };
             }),
             caption: esc(caption)
         });
@@ -1234,7 +1296,7 @@
     function markUsed(a, btn, msg, text) {
         used[state.job + ':' + a.id] = true;
         btn.disabled = false;
-        btn.textContent = 'Inserted ✓ Insert again';
+        btn.textContent = btn.textContent.indexOf('graphic') >= 0 ? 'Inserted ✓ Insert graphic again' : 'Inserted ✓ Insert again';
         var cardEl = resultsEl.querySelector('[data-addon="' + a.id + '"]');
         if (cardEl) {
             cardEl.classList.add('se-card-used');
@@ -1242,14 +1304,25 @@
         showMsg(msg, text, 'ok');
     }
 
-    function insert(a, inputs, mode, btn, msg) {
+    function tableCaption(a, raw) {
+        if (raw === ((a.text && a.text.caption) || '')) {
+            return a.caption || '';
+        }
+        var line = [raw, a.notice].filter(Boolean).join(' ');
+        return line ? line + ' (' + a.source_line + ')' : a.source_line;
+    }
+
+    function insert(a, inputs, mode, btn, msg, asGraphic) {
         var text = currentText(inputs);
         var caption = text.caption !== undefined ? text.caption : (a.caption || '');
         var alt = text.alt !== undefined ? text.alt : (a.alt || '');
         btn.disabled = true;
-        if (a.kind === 'table') {
+        if (a.kind === 'table' && asGraphic) {
+            caption = [caption, a.notice].filter(Boolean).join(' ');
+        }
+        if (a.kind === 'table' && !asGraphic) {
             if (hasBlockEditor()) {
-                insertBlockAt(tableBlock(a, caption), mode, a);
+                insertBlockAt(tableBlock(a, tableCaption(a, caption)), mode, a);
             } else {
                 classicInsert(a.html);
             }
@@ -1301,13 +1374,13 @@
     var focusEl = document.getElementById('se-focus');
     if (!focusEl) {
         focusEl = h('textarea', {
-            id: 'se-focus', rows: '2', class: 'se-input', maxlength: '400',
-            placeholder: 'e.g. “penalties and fines”, “Weeks 8 to 10, a different QB each week”, “compare with the 2022 Cardinals: 1-3, 15.5 points a game”'
+            id: 'se-focus', rows: '2', class: 'se-input', maxlength: '1200',
+            placeholder: 'e.g. “the final drive”, “the week-by-week fallout from the trade”, “compare with the 2022 Cardinals: 1-3, 15.5 points a game”'
         });
         var head = panel.querySelector('.se-head');
         var wrap = h('label', { class: 'se-focus' }, [
             h('span', { class: 'se-focus-label', text: 'Focus (optional)' }),
-            h('span', { class: 'se-focus-hint', text: 'Tell the tool what the graphics should be about: the angle, the games, a comparison. You can add your own figures.' }),
+            h('span', { class: 'se-focus-hint', text: 'Tell the tool what the graphics should be about: a moment, an angle, a comparison. You can list your own facts or figures.' }),
             focusEl
         ]);
         if (head && head.parentNode) {

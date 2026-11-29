@@ -85,7 +85,7 @@ export async function POST(request) {
         post_id: `test-${postId}`,
         site: "stats-enhancer-test-site",
         user: who,
-        focus: String(form.get("focus") || "").slice(0, 400),
+        focus: String(form.get("focus") || "").slice(0, 1200),
         fresh: Boolean(form.get("fresh")),
       }, 30000);
       if (!r.job_id) {
@@ -138,7 +138,7 @@ export async function POST(request) {
         payload.addon_id = addonId;
       }
       if (action === "revise" || action === "more") {
-        payload.request = String(form.get("request") || "").slice(0, 400);
+        payload.request = String(form.get("request") || "").slice(0, 1200);
         payload.user = who;
         log(action, { tester: who, job: jobId, addon: addonId, request: payload.request });
       }
