@@ -1,4 +1,4 @@
-import { env, json, tester } from "./_lib.js";
+import { call, json, tester } from "./_lib.js";
 
 const TEXT_FIELDS = ["kicker", "headline", "headline_accent", "subhead", "caption", "alt"];
 
@@ -12,42 +12,6 @@ function fail(message, status = 200) {
 
 function list(value) {
   return String(value || "").split(",").map((x) => x.trim()).filter(Boolean).slice(0, 20);
-}
-
-async function call(action, payload, timeoutMs) {
-  const url = env("STATS_ENHANCER_URL");
-  const token = env("STATS_ENHANCER_TOKEN");
-  if (!url || !token) {
-    throw new Error("The test site is not connected to the Stats Enhancer service yet.");
-  }
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const r = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Service-Token": token },
-      body: JSON.stringify({ action, ...payload }),
-      signal: ctrl.signal,
-    });
-    const text = await r.text();
-    let body;
-    try {
-      body = JSON.parse(text);
-    } catch {
-      throw new Error(`The service returned an unreadable response (HTTP ${r.status}).`);
-    }
-    if (r.status >= 400) {
-      throw new Error(body.error || `The service returned HTTP ${r.status}.`);
-    }
-    return body;
-  } catch (e) {
-    if (e.name === "AbortError") {
-      throw new Error("The service took too long to answer. Try again.");
-    }
-    throw e;
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 function log(event, fields) {
@@ -123,11 +87,13 @@ export async function POST(request) {
         return fail("That add-on is no longer available. Run the tool again.");
       }
       const img = addon.image || {};
-      if (!/^https:\/\//.test(img.url || "")) {
+      const key = /^img\/([\w-]+)\/([\w-]+\.png)$/.exec(img.key || "");
+      if (!key) {
         return fail("This add-on has no downloadable image.");
       }
-      log("insert", { tester: who, job: jobId, addon: addonId, template: addon.template });
-      return ok({ id: Date.now() % 1000000, url: img.url, full: img.url, width: img.width || null, height: img.height || null });
+      const url = `/api/image?job=${key[1]}&file=${key[2]}`;
+      log(form.get("copy") ? "copy" : "insert", { tester: who, job: jobId, addon: addonId, template: addon.template });
+      return ok({ id: Date.now() % 1000000, url, full: url, width: img.width || null, height: img.height || null });
     }
     if (action === "revise" || action === "more" || action === "undo" || action === "task") {
       if (!jobId) {

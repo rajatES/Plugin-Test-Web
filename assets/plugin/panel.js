@@ -1090,7 +1090,7 @@
             }) : null,
             h('button', {
                 type: 'button', class: 'se-btn', text: 'Copy HTML',
-                onclick: function (ev) { copyHtml(a, ev.target); }
+                onclick: function (ev) { copyHtml(a, ev.target, msg); }
             }),
             h('button', {
                 type: 'button', class: 'se-link', text: 'Dismiss',
@@ -1357,18 +1357,51 @@
             });
     }
 
-    function copyHtml(a, btn) {
-        var html = a.html || '';
+    var savedImages = {};
+
+    function copyText(html, btn, after) {
         var done = function () {
-            var old = btn.textContent;
             btn.textContent = 'Copied';
-            window.setTimeout(function () { btn.textContent = old; }, 1500);
+            window.setTimeout(function () { btn.textContent = 'Copy HTML'; }, 1500);
+            if (after) {
+                after();
+            }
+        };
+        var ask = function () {
+            window.prompt('Copy the HTML:', html);
+            if (after) {
+                after();
+            }
         };
         if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(html).then(done).catch(function () { window.prompt('Copy the HTML:', html); });
+            navigator.clipboard.writeText(html).then(done).catch(ask);
         } else {
-            window.prompt('Copy the HTML:', html);
+            ask();
         }
+    }
+
+    function copyHtml(a, btn, msg) {
+        if (a.kind === 'table' || !a.image) {
+            copyText(a.html || '', btn);
+            return;
+        }
+        var key = a.image.key || a.image.url;
+        btn.disabled = true;
+        showMsg(msg, 'Saving the image…');
+        (savedImages[key] ? Promise.resolve(savedImages[key]) : request('insert_image', {
+            job_id: state.job, addon_id: a.id, alt: a.alt || '', caption: a.caption || '', copy: '1'
+        })).then(function (img) {
+            savedImages[key] = img;
+            btn.disabled = false;
+            var src = esc(new URL(img.url, window.location.href).href);
+            var html = (a.html || '').replace(/(<img\b[^>]*?\bsrc=")[^"]*"/, function (all, head) { return head + src + '"'; });
+            copyText(html, btn, function () {
+                showMsg(msg, S.copyNote || 'Copied. The image is in the media library.', S.copyNote ? 'warn' : 'ok');
+            });
+        }).catch(function (e) {
+            btn.disabled = false;
+            showMsg(msg, e.message, 'error');
+        });
     }
 
     var focusEl = document.getElementById('se-focus');

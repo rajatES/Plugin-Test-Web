@@ -69,6 +69,42 @@ export function tester(request) {
   }
 }
 
+export async function call(action, payload, timeoutMs) {
+  const url = env("STATS_ENHANCER_URL");
+  const token = env("STATS_ENHANCER_TOKEN");
+  if (!url || !token) {
+    throw new Error("The test site is not connected to the Stats Enhancer service yet.");
+  }
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const r = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Service-Token": token },
+      body: JSON.stringify({ action, ...payload }),
+      signal: ctrl.signal,
+    });
+    const text = await r.text();
+    let body;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      throw new Error(`The service returned an unreadable response (HTTP ${r.status}).`);
+    }
+    if (r.status >= 400) {
+      throw new Error(body.error || `The service returned HTTP ${r.status}.`);
+    }
+    return body;
+  } catch (e) {
+    if (e.name === "AbortError") {
+      throw new Error("The service took too long to answer. Try again.");
+    }
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function json(body, status = 200, headers = {}) {
   return new Response(JSON.stringify(body), {
     status,

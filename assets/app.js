@@ -19,6 +19,8 @@
     'core/quote': 'Quote', 'core/image': 'Image', 'core/table': 'Table', 'core/html': 'HTML'
   };
 
+  var TEMP_IMAGE = /^https:\/\/es-stats-enhancer\.s3[a-z0-9.-]*\.amazonaws\.com\/(?:[\w-]+\/)*img\/([\w-]+)\/([\w-]+\.png)(?:[?#]|$)/;
+
   var doc = null;
   var selected = null;
   var history = [];
@@ -97,7 +99,19 @@
     return cleanNode(t.content).replace(/^(\s|<br>)+|(\s|<br>)+$/g, '');
   }
 
-  function mk(name, attrs) { return { clientId: newId(), name: name, attributes: attrs || {} }; }
+  function lastingUrl(url) {
+    var m = TEMP_IMAGE.exec(url || '');
+    return m ? '/api/image?job=' + m[1] + '&file=' + m[2] : url;
+  }
+
+  function keepImage(b) {
+    if (b.name === 'core/image' && b.attributes && b.attributes.url) {
+      b.attributes.url = lastingUrl(b.attributes.url);
+    }
+    return b;
+  }
+
+  function mk(name, attrs) { return keepImage({ clientId: newId(), name: name, attributes: attrs || {} }); }
   function para(html) { return mk('core/paragraph', { content: html || '' }); }
 
   function imageBlock(img, cap) {
@@ -368,6 +382,7 @@
     }
     d.categories = d.categories || [];
     d.used = d.used || [];
+    d.blocks.forEach(keepImage);
     return d;
   }
 
@@ -577,6 +592,7 @@
           e.preventDefault();
           pushHistory();
           b.attributes.url = input.value.trim();
+          keepImage(b);
           renderBlocks();
           scheduleSave();
         }
@@ -1075,7 +1091,8 @@
       }
     };
     window.StatsEnhancer = {
-      ajaxUrl: AJAX, nonce: 'test-site', postId: doc.id, jobId: doc.jobId || '', blockEditor: true, used: doc.used || []
+      ajaxUrl: AJAX, nonce: 'test-site', postId: doc.id, jobId: doc.jobId || '', blockEditor: true, used: doc.used || [],
+      copyNote: 'Copied, for testing only. The picture in this code shows only on this test site, so don’t paste it into a real article.'
     };
     var realFetch = window.fetch.bind(window);
     window.fetch = function (url, opts) {
@@ -1099,7 +1116,7 @@
             doc.jobId = j.data.job_id;
             saveDraft();
           }
-          if (action === 'stats_enhancer_insert_image' || action === 'stats_enhancer_log_insert') {
+          if ((action === 'stats_enhancer_insert_image' && !fd.get('copy')) || action === 'stats_enhancer_log_insert') {
             doc.used.push({ job_id: fd.get('job_id'), addon_id: fd.get('addon_id') });
             saveDraft();
           }
