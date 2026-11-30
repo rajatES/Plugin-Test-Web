@@ -648,6 +648,12 @@
       div.className = 'blk-content';
       div.innerHTML = b.attributes.content || '';
       wrap.appendChild(div);
+      if (b.name === 'core/html' && div.querySelector('iframe')) {
+        var grip = document.createElement('div');
+        grip.className = 'blk-grip';
+        grip.textContent = 'Interactive widget';
+        wrap.insertBefore(grip, div);
+      }
     }
     if (b.isNew) {
       var tag = document.createElement('span');
@@ -1010,6 +1016,7 @@
     doc.jobId = '';
     doc.used = [];
     doc.source = data.url || '';
+    doc.photo = data.photo || null;
     saveDraft();
   }
 
@@ -1091,7 +1098,7 @@
       }
     };
     window.StatsEnhancer = {
-      ajaxUrl: AJAX, nonce: 'test-site', postId: doc.id, jobId: doc.jobId || '', blockEditor: true, used: doc.used || [],
+      ajaxUrl: AJAX, nonce: 'test-site', postId: doc.id, jobId: doc.jobId || '', blockEditor: true, used: doc.used || [], playUrl: '/api/play',
       copyNote: 'Copied, for testing only. The picture in this code shows only on this test site, so don’t paste it into a real article.'
     };
     var realFetch = window.fetch.bind(window);
@@ -1103,6 +1110,7 @@
       var action = fd.get('action');
       if (action === 'stats_enhancer_start') {
         fd.set('date', doc.date || today());
+        fd.set('photo', JSON.stringify(doc.photo || null));
       }
       return realFetch(url, opts).then(function (res) {
         if (res.status === 401) {

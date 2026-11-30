@@ -10,7 +10,7 @@
     var runBtn = document.getElementById('se-run');
     var statusEl = document.getElementById('se-status');
     var resultsEl = document.getElementById('se-results');
-    var state = { job: S.jobId || '', result: null, polling: false, startedAt: 0, task: false };
+    var state = { job: S.jobId || '', result: null, polling: false, startedAt: 0, task: false, tab: 'all' };
     var used = {};
     (S.used || []).forEach(function (u) {
         if (u && u.job_id && u.addon_id) {
@@ -23,16 +23,16 @@
         start: 'Starting',
         plan: 'Reading the story',
         fetch: 'Pulling the stats',
-        design: 'Building the graphics and the suggestions',
+        design: 'Building the graphics, widgets and suggestions',
         render: 'Drawing the graphics',
         finished: 'Finishing up'
     };
 
     var TEMPLATE_LABELS = {
-        stat_widget: 'Stat widget',
-        versus_widget: 'Head-to-head widget',
-        form_widget: 'Form widget',
-        status_widget: 'Status widget',
+        stat_widget: 'Key stat',
+        versus_widget: 'Head to head',
+        form_widget: 'Recent form',
+        status_widget: 'Status',
         bar_series: 'Game-by-game chart',
         split_card: 'Split card',
         compare_bars: 'Comparison chart',
@@ -150,7 +150,8 @@
                 title: ed.getEditedPostAttribute('title') || '',
                 content: ed.getEditedPostContent() || '',
                 categories: (ed.getEditedPostAttribute('categories') || []).join(','),
-                tags: (ed.getEditedPostAttribute('tags') || []).join(',')
+                tags: (ed.getEditedPostAttribute('tags') || []).join(','),
+                photo: ed.getEditedPostAttribute('featured_media') || ''
             };
         }
         var title = (document.getElementById('title') || {}).value || '';
@@ -192,6 +193,7 @@
             categories: data.categories,
             tags: data.tags,
             focus: focusEl ? focusEl.value.trim() : '',
+            photo_id: data.photo || '',
             fresh: fresh ? '1' : ''
         }).then(function (r) {
             state.job = r.job_id;
@@ -237,13 +239,15 @@
         fix: { title: 'Figures to fix', hint: 'Numbers in your draft that the data disagrees with' },
         writing: { title: 'Writing suggestions', hint: 'Facts that size the story’s moments, ready to drop into the text' },
         graphic: { title: 'Graphics', hint: 'Full-size infographics that tell the story' },
-        widget: { title: 'Widgets', hint: 'Small stat strips that sit right after one sentence' },
+        play: { title: 'Interactive widgets', hint: 'Readers tap through or explore these inside the article' },
+        widget: { title: 'Stat strips', hint: 'Small stat strips that sit right after one sentence' },
         table: { title: 'Tables', hint: 'Rows for readers who want the detail, as a table or as a graphic' }
     };
 
     var TYPE_NAMES = {
         graphic: ['graphic', 'graphics'],
-        widget: ['widget', 'widgets'],
+        widget: ['stat strip', 'stat strips'],
+        play: ['interactive widget', 'interactive widgets'],
         table: ['table', 'tables'],
         writing: ['writing suggestion', 'writing suggestions'],
         fix: ['figure to fix', 'figures to fix']
@@ -317,6 +321,10 @@
         if (sugg) {
             resultsEl.appendChild(sugg);
         }
+        var plays = playSection(r);
+        if (plays) {
+            resultsEl.appendChild(plays);
+        }
         ['graphic', 'widget', 'table'].forEach(function (key) {
             var items = live.filter(function (a) { return typeOf(a) === key; });
             if (!items.length) {
@@ -340,6 +348,7 @@
             resultsEl.appendChild(h('p', { class: 'se-empty', text: r.skipped_reason || 'No graphics were good enough to suggest for this draft. Ask for one below.' }));
         }
         resultsEl.appendChild(askBox());
+        showTab(state.tab || 'all');
         if (gone.length) {
             resultsEl.appendChild(h('button', {
                 type: 'button', class: 'se-link', text: 'Show dismissed (' + gone.length + ')',
@@ -353,6 +362,260 @@
         ]));
     }
 
+    var PLAY_FORMATS = [
+        ['story', 'Slideshow'], ['ask', 'Questions and answers'], ['sides', 'Both sides'], ['call', 'Your call'], ['guess', 'Take a guess'],
+        ['compare', 'Side by side'], ['chart', 'Interactive chart'], ['rank', 'Where they rank'], ['pace', 'What it takes']
+    ];
+    var PLAY_HELP = {
+        story: 'Readers tap through what happened, step by step.',
+        ask: 'Readers open a question and the person’s own words answer.',
+        sides: 'Readers pick a topic and see what each side says about it.',
+        call: 'Readers make the call themselves, then see the ruling and who agrees.',
+        guess: 'Readers guess a number, then see the real one.',
+        compare: 'Readers see two players, teams or seasons side by side.',
+        chart: 'Readers run a finger along the games or seasons.',
+        rank: 'Readers see the whole league and find their own team or player.',
+        pace: 'Readers move a slider to see what it takes to get there.'
+    };
+    var PLAY_PICKS = {
+        story: ['Fewer slides', 'Start earlier', 'Add the quote from …', 'Leave out …'],
+        ask: ['Ask about …', 'Fewer questions', 'Leave out …'],
+        sides: ['Add a topic: …', 'Leave out …'],
+        call: ['Reword the question', 'Add …’s view', 'Leave out …'],
+        guess: ['Use another number', 'Only one number', 'Add a reference number'],
+        compare: ['Use other stats', 'Compare with … instead', 'Hide the names'],
+        chart: ['Use another stat', 'Show season by season', 'Let readers draw it'],
+        rank: ['Use another stat', 'Only the same position'],
+        pace: ['Use another mark: …']
+    };
+    var playPages = {};
+
+    function livePlays(r) {
+        var gone = dismissed();
+        return (r.interactives || []).filter(function (w) { return gone.indexOf(w.id) < 0; });
+    }
+
+    function playPage(w) {
+        var key = state.job + ':' + w.id + ':' + (w.version || 1);
+        if (!playPages[key]) {
+            playPages[key] = request('play', { job_id: state.job, addon_id: w.id }).catch(function (e) {
+                delete playPages[key];
+                throw e;
+            });
+        }
+        return playPages[key];
+    }
+
+    function playPreview(w) {
+        var frame = h('iframe', { class: 'se-play-frame', title: w.label + ': ' + w.hook, sandbox: 'allow-scripts', allow: 'fullscreen' });
+        frame.style.height = playHeight(w) + 'px';
+        var box = h('div', { class: 'se-play' }, [frame]);
+        var load = function () {
+            playPage(w).then(function (p) {
+                frame.srcdoc = p.html;
+            }).catch(function (e) {
+                box.replaceChildren(h('p', { class: 'se-msg', text: e.message }));
+            });
+        };
+        if (window.IntersectionObserver) {
+            var io = new IntersectionObserver(function (es) {
+                if (es.some(function (e) { return e.isIntersecting; })) {
+                    io.disconnect();
+                    load();
+                }
+            }, { rootMargin: '200px' });
+            io.observe(box);
+        } else {
+            load();
+        }
+        return box;
+    }
+
+    function playHeight(w) {
+        return Math.max(340, Math.min(760, parseInt(w.height, 10) || 520));
+    }
+
+    function playEmbed(w) {
+        if (!S.playUrl) {
+            return '';
+        }
+        var src = S.playUrl + (S.playUrl.indexOf('?') < 0 ? '?' : '&') + 'job=' + encodeURIComponent(state.job) + '&id=' + encodeURIComponent(w.id)
+            + (w.version > 1 ? '&v=' + w.version : '');
+        var high = playHeight(w);
+        return '<iframe src="' + esc(src) + '" title="' + esc(w.label + ': ' + w.hook) + '" width="100%" height="' + high + '" loading="lazy"'
+            + ' allow="fullscreen" allowfullscreen style="display:block;width:100%;height:' + high + 'px;border:0"></iframe>';
+    }
+
+    function insertPlay(w, mode, btn, msg) {
+        var code = playEmbed(w);
+        if (!code) {
+            showMsg(msg, 'Interactive widgets can’t be inserted here yet: the address they are served from isn’t set in the plugin’s settings.', 'warn');
+            return;
+        }
+        if (hasBlockEditor()) {
+            insertBlockAt(wp.blocks.createBlock('core/html', { content: code }), mode, w);
+        } else {
+            classicInsert(code);
+        }
+        request('log_insert', { job_id: state.job, addon_id: w.id, template: 'play:' + w.format }).catch(function () { return null; });
+        markUsed(w, btn, msg, 'Widget inserted.');
+    }
+
+    function playUndo(w, btn, msg) {
+        if (taskBusy(msg)) {
+            return;
+        }
+        btn.disabled = true;
+        request('play_undo', { job_id: state.job, addon_id: w.id }).then(function (r) {
+            state.result = r.result;
+            render();
+            showCardMsg(w.id, 'Back to the earlier version.', 'ok');
+        }).catch(function (e) {
+            btn.disabled = false;
+            showMsg(msg, e.message, 'error');
+        });
+    }
+
+    function playChange(w) {
+        var msg = h('p', { class: 'se-msg', hidden: true });
+        var ta = h('textarea', { rows: '2', class: 'se-input', maxlength: '1200', placeholder: 'What should change? e.g. “Ask about the trade instead”' });
+        var btn = h('button', {
+            type: 'button', class: 'se-btn', text: 'Change it',
+            onclick: function () {
+                var text = ta.value.trim();
+                if (!text) {
+                    showMsg(msg, 'Say what should change first.', 'warn');
+                    return;
+                }
+                runTask('play_make', { addon_id: w.id, request: text }, btn, msg, function (ids) {
+                    if (ids.length) {
+                        showCardMsg(ids[0], 'Changed.', 'ok');
+                    }
+                });
+            }
+        });
+        return h('details', { class: 'se-change' }, [
+            h('summary', { text: 'Change this' }),
+            h('div', { class: 'se-chips' }, (PLAY_PICKS[w.format] || []).map(function (p) {
+                return h('button', { type: 'button', class: 'se-chip', text: p, onclick: function () { ta.value = starter(p); ta.focus(); } });
+            })),
+            ta,
+            h('div', { class: 'se-actions' }, [btn]),
+            msg
+        ]);
+    }
+
+    function playCard(w) {
+        var inserted = !!used[state.job + ':' + w.id];
+        var msg = h('p', { class: 'se-msg', hidden: true, 'data-role': 'card-msg' });
+        var where = w.placement || {};
+        return h('div', { class: 'se-card se-card-play' + (inserted ? ' se-card-used' : ''), 'data-addon': w.id }, [
+            h('div', { class: 'se-card-head' }, [
+                h('span', { class: 'se-type-label', text: w.label, title: PLAY_HELP[w.format] || '' }),
+                where.anchor ? h('button', {
+                    type: 'button', class: 'se-where', title: 'Show this spot in the article',
+                    onclick: function () { jumpTo(where.anchor, where.after_block); }
+                }, ['Goes after: “' + where.anchor.slice(0, 70) + (where.anchor.length > 70 ? '…' : '') + '”']) : null
+            ]),
+            w.changed ? h('p', { class: 'se-badge se-badge-request' }, ['Changed. ', h('button', {
+                type: 'button', class: 'se-link', text: 'Undo', onclick: function (ev) { playUndo(w, ev.target, msg); }
+            })]) : null,
+            playPreview(w),
+            h('p', { class: 'se-why', text: w.why || PLAY_HELP[w.format] || '' }),
+            h('div', { class: 'se-actions' }, [
+                h('button', {
+                    type: 'button', class: 'se-btn se-btn-primary', text: inserted ? 'Inserted ✓ Insert again' : 'Insert at suggested spot',
+                    onclick: function (ev) { insertPlay(w, 'suggested', ev.target, msg); }
+                }),
+                hasBlockEditor() ? h('button', {
+                    type: 'button', class: 'se-btn', text: 'Insert after selected block',
+                    onclick: function (ev) { insertPlay(w, 'selected', ev.target, msg); }
+                }) : null,
+                h('button', {
+                    type: 'button', class: 'se-link', text: 'Dismiss',
+                    onclick: function () {
+                        var d = dismissed();
+                        d.push(w.id);
+                        storageSet('se-dismissed-' + state.job, d);
+                        render();
+                    }
+                })
+            ]),
+            playChange(w),
+            msg
+        ]);
+    }
+
+    function playAsk(r) {
+        var msg = h('p', { class: 'se-msg', hidden: true });
+        var pick = '';
+        var ta = h('textarea', { rows: '2', class: 'se-input', maxlength: '1200', placeholder: 'Optional: what should it be about?' });
+        var chips = PLAY_FORMATS.map(function (f) {
+            return h('button', {
+                type: 'button', class: 'se-chip', text: f[1], title: PLAY_HELP[f[0]], 'aria-pressed': 'false',
+                onclick: function (ev) {
+                    pick = pick === f[0] ? '' : f[0];
+                    chips.forEach(function (c) {
+                        var on = c === ev.target && !!pick;
+                        c.classList.toggle('se-chip-on', on);
+                        c.setAttribute('aria-pressed', String(on));
+                    });
+                    help.textContent = pick ? PLAY_HELP[pick] : '';
+                }
+            });
+        });
+        var help = h('p', { class: 'se-ask-sub', text: '' });
+        var btn = h('button', {
+            type: 'button', class: 'se-btn', text: 'Make it',
+            onclick: function () {
+                var text = ta.value.trim();
+                if (!pick && !text) {
+                    showMsg(msg, 'Pick a kind or say what you want first.', 'warn');
+                    return;
+                }
+                runTask('play_make', { format: pick, request: text }, btn, msg, function (ids) {
+                    if (ids.length) {
+                        showCardMsg(ids[0], 'Here is the widget you asked for.', 'ok');
+                    }
+                });
+            }
+        });
+        return h('details', { class: 'se-more se-play-ask', open: livePlays(r).length ? null : true }, [
+            h('summary', { text: 'Make another interactive widget' }),
+            h('div', { class: 'se-chips' }, chips),
+            help,
+            ta,
+            h('div', { class: 'se-actions' }, [btn]),
+            msg
+        ]);
+    }
+
+    function playSection(r) {
+        if (!r.interactives) {
+            return null;
+        }
+        var items = livePlays(r);
+        var main = items.filter(function (w) { return w.tier === 'suggested'; });
+        var extra = items.filter(function (w) { return w.tier !== 'suggested'; });
+        var kids = [];
+        if (main.length) {
+            kids.push(h('div', { class: 'se-cards' }, main.map(playCard)));
+        }
+        if (extra.length) {
+            kids.push(h('details', { class: 'se-more', open: main.length ? null : true }, [
+                h('summary', { text: 'Also possible (' + extra.length + ')' }),
+                h('div', { class: 'se-cards' }, extra.map(playCard))
+            ]));
+        }
+        if (!items.length && r.interactive_note) {
+            kids.push(h('p', { class: 'se-empty', text: r.interactive_note }));
+        }
+        if (!/sensitive/i.test(r.interactive_note || '')) {
+            kids.push(playAsk(r));
+        }
+        return section('play', items.length, null, kids);
+    }
+
     function noteLine(text) {
         return h('p', { class: 'se-badge se-note' }, [h('strong', { text: 'Note: ' }), text]);
     }
@@ -363,17 +626,41 @@
         }).join('; ') + '. See “Figures to fix”.' });
     }
 
-    function jumpChip(key, n) {
-        return h('button', {
-            type: 'button', class: 'se-sum-chip se-sum-chip-' + key, text: plural(key, n),
-            onclick: function () {
-                var el = document.getElementById('se-section-' + key);
-                if (el) {
-                    el.open = true;
-                    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }
+    var TABS = [['all', 'All'], ['fix', 'Fixes'], ['writing', 'Writing'], ['play', 'Interactive'], ['graphic', 'Graphics'], ['widget', 'Stat strips'], ['table', 'Tables']];
+
+    function showTab(key) {
+        state.tab = key;
+        resultsEl.classList.toggle('se-one', key !== 'all');
+        Array.prototype.forEach.call(resultsEl.querySelectorAll('.se-section'), function (el) {
+            el.hidden = key !== 'all' && el.id !== 'se-section-' + key;
+            if (key !== 'all' && !el.hidden) {
+                el.open = true;
             }
         });
+        Array.prototype.forEach.call(resultsEl.querySelectorAll('.se-tab'), function (el) {
+            el.setAttribute('aria-pressed', String(el.getAttribute('data-tab') === key));
+        });
+        var ask = resultsEl.querySelector('.se-ask');
+        if (ask) {
+            ask.hidden = ['fix', 'writing', 'play'].indexOf(key) >= 0;
+        }
+    }
+
+    function tabBar(counts) {
+        var shown = TABS.filter(function (t) { return t[0] === 'all' || counts[t[0]] || resultsHave(t[0]); });
+        if (!shown.some(function (t) { return t[0] === state.tab; })) {
+            state.tab = 'all';
+        }
+        return h('div', { class: 'se-tabs', role: 'group', 'aria-label': 'Kinds of add-ons' }, shown.map(function (t) {
+            return h('button', {
+                type: 'button', class: 'se-tab', 'data-tab': t[0], 'aria-pressed': String(state.tab === t[0]),
+                onclick: function () { showTab(t[0]); }
+            }, [t[1]].concat(t[0] === 'all' || !counts[t[0]] ? [] : [h('span', { text: String(counts[t[0]]) })]));
+        }));
+    }
+
+    function resultsHave(key) {
+        return key === 'play' && !!(state.result && state.result.interactives);
     }
 
     function summary(r, live) {
@@ -381,12 +668,11 @@
         var counts = {
             fix: (r.checks || []).filter(function (c) { return c.status === 'mismatch'; }).length,
             writing: (r.suggestions || []).filter(function (s) { return gone.indexOf(s.id) < 0; }).length,
+            play: livePlays(r).length,
             graphic: live.filter(function (a) { return typeOf(a) === 'graphic'; }).length,
             widget: live.filter(function (a) { return typeOf(a) === 'widget'; }).length,
             table: live.filter(function (a) { return typeOf(a) === 'table'; }).length
         };
-        var chips = ['fix', 'writing', 'graphic', 'widget', 'table'].filter(function (k) { return counts[k]; })
-            .map(function (k) { return jumpChip(k, counts[k]); });
         var lines = [];
         if (r.angle) {
             lines.push(h('p', { class: 'se-sum-line' }, [h('strong', { text: 'Angle: ' }), r.angle]));
@@ -405,11 +691,8 @@
         if (r.placement && r.placement.early_hook === false && live.some(function (a) { return a.tier === 'suggested'; })) {
             notes.push('None of the add-ons lands in the first quarter of the article, where most readers leave. Consider moving one up.');
         }
-        if (r.display_font === 'stand-in') {
-            notes.push('Graphics use a stand-in headline font until the Acumin Pro Condensed Black file is added to the service.');
-        }
         return h('div', { class: 'se-summary' }, [
-            h('div', { class: 'se-sum-row' }, [r.league ? h('span', { class: 'se-league', text: r.league.toUpperCase() }) : null].concat(chips)),
+            tabBar(counts),
             lines.length ? h('div', { class: 'se-sum-lines' }, lines) : null,
             notes.length ? h('ul', { class: 'se-notes' }, notes.map(function (n) { return h('li', { text: n }); })) : null
         ]);
@@ -461,6 +744,10 @@
 
     function showCardMsg(id, text, kind) {
         var el = resultsEl.querySelector('[data-addon="' + id + '"]');
+        var home = el && el.closest('.se-section');
+        if (home && home.hidden) {
+            showTab(home.id.replace('se-section-', ''));
+        }
         if (!el) {
             return;
         }
@@ -469,6 +756,9 @@
             showMsg(m, text, kind);
         }
         var sec = el.closest('details.se-section');
+        if (sec && sec.hidden) {
+            showTab(sec.id.replace('se-section-', ''));
+        }
         if (sec) {
             sec.open = true;
         }
@@ -916,16 +1206,25 @@
         markDone(key, btn, msg, 'Inserted after the paragraph.', s.type);
     }
 
-    function copyText(text, btn) {
+    function copyText(text, btn, after) {
+        var old = btn.textContent;
         var done = function () {
-            var old = btn.textContent;
             btn.textContent = 'Copied';
             window.setTimeout(function () { btn.textContent = old; }, 1500);
+            if (after) {
+                after();
+            }
+        };
+        var ask = function () {
+            window.prompt('Copy this:', text);
+            if (after) {
+                after();
+            }
         };
         if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(text).then(done).catch(function () { window.prompt('Copy the text:', text); });
+            navigator.clipboard.writeText(text).then(done).catch(ask);
         } else {
-            window.prompt('Copy the text:', text);
+            ask();
         }
     }
 
@@ -1039,7 +1338,7 @@
             }
         });
         return h('details', { class: 'se-change' }, [
-            h('summary', { text: 'Change this ' + (typeOf(a) === 'table' ? 'table' : typeOf(a) === 'widget' ? 'widget' : 'graphic') }),
+            h('summary', { text: 'Change this ' + (typeOf(a) === 'table' ? 'table' : typeOf(a) === 'widget' ? 'strip' : 'graphic') }),
             h('p', { class: 'se-change-sub', text: 'Tell the tool what to change: the steps, the quotes, the games, the stat, a comparison, the words. It redraws it with the same checks, in about half a minute.' }),
             chips.length ? h('div', { class: 'se-chips' }, chips) : null,
             ta,
@@ -1358,27 +1657,6 @@
     }
 
     var savedImages = {};
-
-    function copyText(html, btn, after) {
-        var done = function () {
-            btn.textContent = 'Copied';
-            window.setTimeout(function () { btn.textContent = 'Copy HTML'; }, 1500);
-            if (after) {
-                after();
-            }
-        };
-        var ask = function () {
-            window.prompt('Copy the HTML:', html);
-            if (after) {
-                after();
-            }
-        };
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(html).then(done).catch(ask);
-        } else {
-            ask();
-        }
-    }
 
     function copyHtml(a, btn, msg) {
         if (a.kind === 'table' || !a.image) {

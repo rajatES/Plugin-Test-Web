@@ -20,6 +20,14 @@
   --es-color-timestamp: #7ea2c8;
   --es-color-tag-border: #aad1fa;
   --es-color-tag-text: #112841;
+  --es-ink: #11151c;
+  --es-ink-2: #3d444e;
+  --es-ink-3: #545c67;
+  --es-ink-4: #606772;
+  --es-line: #e3e5e8;
+  --es-line-2: #d3d6da;
+  --es-surface-2: #f4f6f8;
+  --es-surface-3: #e2e6ec;
 
   --es-font-display: var(--acumin-pro-condensed-black);
   --es-font-body: var(--roboto-condensed);

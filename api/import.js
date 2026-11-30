@@ -84,9 +84,11 @@ export async function GET(request) {
     const app = props._appData || {};
     const ts = app.publishedTimestamp;
     const split = (s) => String(s || "").split(",").map((x) => x.trim()).filter(Boolean);
+    const image = (v.articleHeadProps || {}).featuredImage || {};
     return json({
       title,
       content,
+      photo: /^https:\/\//.test(image.url || "") ? { url: image.url, caption: String(image.caption || "").slice(0, 800) } : null,
       date: ts ? new Date(ts).toISOString().slice(0, 10) : null,
       categories: split(app.categoryNames),
       tags: split(app.tagNames),

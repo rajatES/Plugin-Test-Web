@@ -40,6 +40,12 @@ export async function POST(request) {
         return fail("The article is empty.");
       }
       const date = String(form.get("date") || "");
+      let photo = null;
+      try {
+        photo = JSON.parse(String(form.get("photo") || "null"));
+      } catch {
+        photo = null;
+      }
       const r = await call("start", {
         title: String(form.get("title") || "").slice(0, 300),
         content: content.slice(0, 200000),
@@ -50,6 +56,7 @@ export async function POST(request) {
         site: "stats-enhancer-test-site",
         user: who,
         focus: String(form.get("focus") || "").slice(0, 1200),
+        photo: photo && typeof photo.url === "string" ? { url: photo.url.slice(0, 500), caption: String(photo.caption || "").slice(0, 800) } : null,
         fresh: Boolean(form.get("fresh")),
       }, 30000);
       if (!r.job_id) {
@@ -94,6 +101,22 @@ export async function POST(request) {
       const url = `/api/image?job=${key[1]}&file=${key[2]}`;
       log(form.get("copy") ? "copy" : "insert", { tester: who, job: jobId, addon: addonId, template: addon.template });
       return ok({ id: Date.now() % 1000000, url, full: url, width: img.width || null, height: img.height || null });
+    }
+    if (action === "play" || action === "play_undo" || action === "play_make") {
+      if (!jobId) {
+        return fail("No job.");
+      }
+      const payload = { job_id: jobId };
+      if (action === "play_make") {
+        payload.addon_id = addonId;
+        payload.format = String(form.get("format") || "").slice(0, 20);
+        payload.request = String(form.get("request") || "").slice(0, 1200);
+        payload.user = who;
+        log(action, { tester: who, job: jobId, addon: addonId, format: payload.format, request: payload.request });
+      } else {
+        payload.id = addonId;
+      }
+      return ok(await call(action, payload, 30000));
     }
     if (action === "revise" || action === "more" || action === "undo" || action === "task") {
       if (!jobId) {
