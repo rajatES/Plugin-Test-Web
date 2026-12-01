@@ -45,7 +45,8 @@
         statline: 'Stat line',
         claim_card: 'Claim check',
         turning_point: 'Turning point',
-        history_strip: 'History chart'
+        history_strip: 'History chart',
+        season_bars: 'Season by season'
     };
 
     var FEED_LABELS = {
@@ -241,7 +242,8 @@
         graphic: { title: 'Graphics', hint: 'Full-size infographics that tell the story' },
         play: { title: 'Interactive widgets', hint: 'Readers tap through or explore these inside the article' },
         widget: { title: 'Stat strips', hint: 'Small stat strips that sit right after one sentence' },
-        table: { title: 'Tables', hint: 'Rows for readers who want the detail, as a table or as a graphic' }
+        table: { title: 'Tables', hint: 'Rows for readers who want the detail, as a table or as a graphic' },
+        source: { title: 'Make it from your article', hint: 'Its own numbers, or the paragraphs you pick' }
     };
 
     var TYPE_NAMES = {
@@ -346,6 +348,10 @@
         });
         if (!live.length) {
             resultsEl.appendChild(h('p', { class: 'se-empty', text: r.skipped_reason || 'No graphics were good enough to suggest for this draft. Ask for one below.' }));
+        }
+        var parts = sourceSection(r);
+        if (parts) {
+            resultsEl.appendChild(parts);
         }
         resultsEl.appendChild(askBox());
         showTab(state.tab || 'all');
@@ -476,6 +482,162 @@
         });
     }
 
+    var SOURCES = [['', 'Article and our stats'], ['stats', 'Only our stats (research)'], ['article', 'Only my article']];
+
+    function sourcePick() {
+        var value = '';
+        var buttons = SOURCES.map(function (x) {
+            return h('button', {
+                type: 'button', class: 'se-chip' + (x[0] ? '' : ' se-chip-on'), text: x[1], 'aria-pressed': String(!x[0]),
+                onclick: function (ev) {
+                    value = x[0];
+                    buttons.forEach(function (b) {
+                        b.classList.toggle('se-chip-on', b === ev.target);
+                        b.setAttribute('aria-pressed', String(b === ev.target));
+                    });
+                }
+            });
+        });
+        return {
+            el: h('div', { class: 'se-from', role: 'group', 'aria-label': 'Where the facts come from' }, [
+                h('span', { class: 'se-from-label', text: 'Take the facts from' }),
+                h('div', { class: 'se-chips' }, buttons)
+            ]),
+            get: function () { return value; }
+        };
+    }
+
+    function coverage() {
+        var r = state.result || {};
+        if (!(r.covers || []).length) {
+            return null;
+        }
+        return h('details', { class: 'se-more se-covers' }, [
+            h('summary', { text: 'What can our stats show?' }),
+            h('ul', { class: 'se-notes' }, r.covers.map(function (t) { return h('li', { text: t }); })),
+            h('p', { class: 'se-ask-sub', text: 'Anything else (contracts, fines, quotes, injuries from past seasons): list the facts in your request and they are drawn as yours.' })
+        ]);
+    }
+
+    function showOffers(msg, offers, ta) {
+        var old = msg.parentNode && msg.parentNode.querySelector('.se-offers');
+        if (old) {
+            old.parentNode.removeChild(old);
+        }
+        if (!(offers || []).length || !msg.parentNode) {
+            return;
+        }
+        msg.parentNode.insertBefore(h('div', { class: 'se-offers' }, [
+            h('span', { class: 'se-from-label', text: 'Our stats can draw' }),
+            h('div', { class: 'se-chips' }, offers.map(function (o) {
+                return h('button', { type: 'button', class: 'se-chip', text: o, onclick: function () { ta.value = o; ta.focus(); } });
+            }))
+        ]), msg.nextSibling);
+    }
+
+    function lineRow(x) {
+        var msg = h('p', { class: 'se-msg', hidden: true });
+        var gone = x.used_by && dismissed().indexOf(x.used_by) >= 0;
+        var shown = x.used_by && !gone;
+        var btn = shown ? h('button', {
+            type: 'button', class: 'se-link', text: 'Already in a graphic: show it',
+            onclick: function () { showCardMsg(x.used_by, 'These numbers are here.', 'ok'); }
+        }) : h('button', {
+            type: 'button', class: 'se-btn', text: 'Make a stat line',
+            onclick: function () {
+                if (taskBusy(msg)) {
+                    return;
+                }
+                btn.disabled = true;
+                showMsg(msg, 'Drawing it…');
+                request('line', { job_id: state.job, addon_id: x.id }).then(function (r) {
+                    state.result = r.result;
+                    render();
+                    showCardMsg((r.addon_ids || [])[0], 'Here are those numbers.', 'ok');
+                }).catch(function (e) {
+                    btn.disabled = false;
+                    showMsg(msg, e.message, 'error');
+                });
+            }
+        });
+        return h('div', { class: 'se-line' }, [
+            h('div', { class: 'se-line-text' }, [
+                h('p', { class: 'se-line-who', text: x.title && x.title.toLowerCase().indexOf(x.who.split(' ').pop().toLowerCase()) >= 0 ? x.title : x.who + (x.title ? ': ' + x.title : '') }),
+                h('p', { class: 'se-ask-sub', text: x.items.map(function (i) { return i.value + ' ' + i.label; }).join(', ') }),
+                msg
+            ]),
+            btn
+        ]);
+    }
+
+    function paragraphPicker(r) {
+        var msg = h('p', { class: 'se-msg', hidden: true });
+        var picked = {};
+        var count = h('span', { class: 'se-ask-sub', text: '' });
+        var ta = h('textarea', { rows: '2', class: 'se-input', maxlength: '1200', placeholder: 'Optional: how should it look, or what should it show? e.g. “compare the three seasons”' });
+        var refresh = function () {
+            var n = Object.keys(picked).length;
+            btn.disabled = !n;
+            count.textContent = n ? n + (n === 1 ? ' paragraph picked' : ' paragraphs picked') : 'Pick up to 8 paragraphs.';
+        };
+        var rows = r.paragraphs.map(function (p) {
+            var box = h('input', { type: 'checkbox', id: 'se-para-' + p.i });
+            box.addEventListener('change', function () {
+                if (box.checked && Object.keys(picked).length >= 8) {
+                    box.checked = false;
+                    return;
+                }
+                if (box.checked) {
+                    picked[p.i] = true;
+                } else {
+                    delete picked[p.i];
+                }
+                refresh();
+            });
+            var tags = (p.numbers >= 2 ? [p.numbers + ' numbers'] : []).concat(p.quote ? ['quote'] : []);
+            return h('label', { class: 'se-para', for: 'se-para-' + p.i }, [
+                box,
+                h('span', {}, [p.text + (p.text.length >= 220 ? '…' : ''), tags.length ? h('span', { class: 'se-para-tags', text: tags.join(', ') }) : null])
+            ]);
+        });
+        var btn = h('button', {
+            type: 'button', class: 'se-btn se-btn-primary', text: 'Make a graphic from these',
+            onclick: function () {
+                var ids = Object.keys(picked).map(Number);
+                runTask('more', { request: ta.value.trim(), blocks: JSON.stringify(ids) }, btn, msg, function (made) {
+                    if (made.length) {
+                        showCardMsg(made[0], 'Made from the paragraphs you picked.', 'ok');
+                    }
+                }, ta);
+            }
+        });
+        refresh();
+        return h('details', { class: 'se-more se-pick' }, [
+            h('summary', { text: 'Pick paragraphs' }),
+            h('p', { class: 'se-ask-sub', text: 'Tick the paragraphs a graphic should be made from.' }),
+            h('div', { class: 'se-paras' }, rows),
+            ta,
+            h('div', { class: 'se-actions' }, [btn, count]),
+            msg
+        ]);
+    }
+
+    function sourceSection(r) {
+        var lines = (r.lines || []).filter(function (x) { return (x.items || []).length; });
+        if (!lines.length && !(r.paragraphs || []).length) {
+            return null;
+        }
+        var kids = [];
+        if (lines.length) {
+            kids.push(h('p', { class: 'se-ask-title', text: 'Numbers in your article' }));
+            kids.push(h('div', { class: 'se-lines' }, lines.map(lineRow)));
+        }
+        if ((r.paragraphs || []).length) {
+            kids.push(paragraphPicker(r));
+        }
+        return section('source', lines.length, null, kids);
+    }
+
     function playChange(w) {
         var msg = h('p', { class: 'se-msg', hidden: true });
         var ta = h('textarea', { rows: '2', class: 'se-input', maxlength: '1200', placeholder: 'What should change? e.g. “Ask about the trade instead”' });
@@ -487,11 +649,11 @@
                     showMsg(msg, 'Say what should change first.', 'warn');
                     return;
                 }
-                runTask('play_make', { addon_id: w.id, request: text }, btn, msg, function (ids) {
+                runTask('play_make', { addon_id: w.id, request: text }, btn, msg, function (ids, t) {
                     if (ids.length) {
-                        showCardMsg(ids[0], 'Changed.', 'ok');
+                        showCardMsg(ids[0], t && t.note ? 'Changed. ' + t.note : 'Changed.', 'ok');
                     }
-                });
+                }, ta);
             }
         });
         return h('details', { class: 'se-change' }, [
@@ -565,6 +727,7 @@
             });
         });
         var help = h('p', { class: 'se-ask-sub', text: '' });
+        var from = sourcePick();
         var btn = h('button', {
             type: 'button', class: 'se-btn', text: 'Make it',
             onclick: function () {
@@ -573,11 +736,11 @@
                     showMsg(msg, 'Pick a kind or say what you want first.', 'warn');
                     return;
                 }
-                runTask('play_make', { format: pick, request: text }, btn, msg, function (ids) {
+                runTask('play_make', { format: pick, request: text, source: from.get() }, btn, msg, function (ids, t) {
                     if (ids.length) {
-                        showCardMsg(ids[0], 'Here is the widget you asked for.', 'ok');
+                        showCardMsg(ids[0], t && t.note ? 'Here is the widget you asked for. ' + t.note : 'Here is the widget you asked for.', 'ok');
                     }
-                });
+                }, ta);
             }
         });
         return h('details', { class: 'se-more se-play-ask', open: livePlays(r).length ? null : true }, [
@@ -585,6 +748,7 @@
             h('div', { class: 'se-chips' }, chips),
             help,
             ta,
+            from.el,
             h('div', { class: 'se-actions' }, [btn]),
             msg
         ]);
@@ -626,7 +790,7 @@
         }).join('; ') + '. See “Figures to fix”.' });
     }
 
-    var TABS = [['all', 'All'], ['fix', 'Fixes'], ['writing', 'Writing'], ['play', 'Interactive'], ['graphic', 'Graphics'], ['widget', 'Stat strips'], ['table', 'Tables']];
+    var TABS = [['all', 'All'], ['fix', 'Fixes'], ['writing', 'Writing'], ['play', 'Interactive'], ['graphic', 'Graphics'], ['widget', 'Stat strips'], ['table', 'Tables'], ['source', 'From your article']];
 
     function showTab(key) {
         state.tab = key;
@@ -642,7 +806,7 @@
         });
         var ask = resultsEl.querySelector('.se-ask');
         if (ask) {
-            ask.hidden = ['fix', 'writing', 'play'].indexOf(key) >= 0;
+            ask.hidden = ['fix', 'writing', 'play', 'source'].indexOf(key) >= 0;
         }
     }
 
@@ -660,7 +824,8 @@
     }
 
     function resultsHave(key) {
-        return key === 'play' && !!(state.result && state.result.interactives);
+        var r = state.result;
+        return !!r && (key === 'play' ? !!r.interactives : key === 'source' && ((r.lines || []).length || (r.paragraphs || []).length) > 0);
     }
 
     function summary(r, live) {
@@ -769,7 +934,7 @@
         el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
 
-    function runTask(action, data, btn, msg, onDone) {
+    function runTask(action, data, btn, msg, onDone, ta) {
         if (taskBusy(msg)) {
             return;
         }
@@ -783,6 +948,7 @@
         btn.disabled = true;
         runBtn.disabled = true;
         showMsg(msg, 'Working on it…');
+        showOffers(msg, [], ta);
         request(action, Object.assign({ job_id: state.job }, data)).then(function (r) {
             var tick = function () {
                 request('task', { job_id: state.job, task_id: r.task_id }).then(function (t) {
@@ -799,12 +965,15 @@
                     finish();
                     if (t.status !== 'done' || !t.result) {
                         showMsg(msg, t.error || 'The change could not be made.', 'error');
+                        if (ta) {
+                            showOffers(msg, t.offers, ta);
+                        }
                         return;
                     }
                     state.result = t.result;
                     render();
                     if (onDone) {
-                        onDone(t.addon_ids || []);
+                        onDone(t.addon_ids || [], t);
                     }
                 }).catch(function (e) {
                     finish();
@@ -854,6 +1023,7 @@
                 }
             });
         });
+        var from = sourcePick();
         var btn = h('button', {
             type: 'button', class: 'se-btn se-btn-primary', text: 'Make it',
             onclick: function () {
@@ -862,24 +1032,26 @@
                     showMsg(msg, 'Describe the graphic you want first.', 'warn');
                     return;
                 }
-                runTask('more', { request: text }, btn, msg, function (ids) {
+                runTask('more', { request: text, source: from.get() }, btn, msg, function (ids) {
                     if (ids.length) {
                         showCardMsg(ids[0], 'Here is the graphic you asked for.', 'ok');
                     }
-                });
+                }, ta);
             }
         });
         return h('div', { class: 'se-ask' }, [
             h('p', { class: 'se-ask-title', text: 'Ask for another graphic' }),
-            h('p', { class: 'se-ask-sub', text: 'Ask about the story: a timeline, the reactions, a stat line, a comparison, a before and after. You can list your own facts (week, game, what happened) and they will be drawn and marked as yours.' }),
+            h('p', { class: 'se-ask-sub', text: 'Ask for anything about the story. The tool looks it up in our stats, even when your article doesn’t have it: other teams, other seasons, careers, ranks. You can also list your own facts (week, game, what happened) and they will be drawn and marked as yours.' }),
             h('div', { class: 'se-chips' }, chips),
             ta,
+            from.el,
             h('div', { class: 'se-actions' }, [btn]),
-            msg
+            msg,
+            coverage()
         ]);
     }
 
-    var ASK_PICKS = ['A timeline of how it unfolded', 'Who said what', 'The article’s numbers as a stat line', 'Before and after …', 'Compare … with …'];
+    var ASK_PICKS = ['A timeline of how it unfolded', 'Who said what', 'Compare … with the rest of the league', '… season by season', 'His career numbers next to this season', 'Before and after …'];
 
     var SUGGEST_LABELS = { add: 'Add a fact', sharpen: 'Sharpen a claim', box: 'Key stats box', recap: 'What happened' };
 

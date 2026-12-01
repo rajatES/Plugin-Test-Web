@@ -14,6 +14,15 @@ function list(value) {
   return String(value || "").split(",").map((x) => x.trim()).filter(Boolean).slice(0, 20);
 }
 
+function numbers(value) {
+  try {
+    const xs = JSON.parse(String(value || "[]"));
+    return Array.isArray(xs) ? xs.filter((x) => Number.isInteger(x) && x >= 0 && x < 400).slice(0, 8) : [];
+  } catch {
+    return [];
+  }
+}
+
 function log(event, fields) {
   console.log(JSON.stringify({ event, ...fields }));
 }
@@ -111,12 +120,20 @@ export async function POST(request) {
         payload.addon_id = addonId;
         payload.format = String(form.get("format") || "").slice(0, 20);
         payload.request = String(form.get("request") || "").slice(0, 1200);
+        payload.source = String(form.get("source") || "").slice(0, 10);
         payload.user = who;
-        log(action, { tester: who, job: jobId, addon: addonId, format: payload.format, request: payload.request });
+        log(action, { tester: who, job: jobId, addon: addonId, format: payload.format, request: payload.request, source: payload.source });
       } else {
         payload.id = addonId;
       }
       return ok(await call(action, payload, 30000));
+    }
+    if (action === "line") {
+      if (!jobId) {
+        return fail("No job.");
+      }
+      log(action, { tester: who, job: jobId, line: addonId });
+      return ok(await call(action, { job_id: jobId, id: addonId.slice(0, 40) }, 55000));
     }
     if (action === "revise" || action === "more" || action === "undo" || action === "task") {
       if (!jobId) {
@@ -129,7 +146,9 @@ export async function POST(request) {
       if (action === "revise" || action === "more") {
         payload.request = String(form.get("request") || "").slice(0, 1200);
         payload.user = who;
-        log(action, { tester: who, job: jobId, addon: addonId, request: payload.request });
+        payload.source = String(form.get("source") || "").slice(0, 10);
+        payload.blocks = numbers(form.get("blocks"));
+        log(action, { tester: who, job: jobId, addon: addonId, request: payload.request, source: payload.source, blocks: payload.blocks });
       }
       if (action === "task") {
         payload.task_id = String(form.get("task_id") || "").slice(0, 40);
