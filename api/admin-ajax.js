@@ -122,6 +122,7 @@ export async function POST(request) {
         payload.request = String(form.get("request") || "").slice(0, 1200);
         payload.source = String(form.get("source") || "").slice(0, 10);
         payload.user = who;
+        payload.client_key = String(form.get("client_key") || "").replace(/[^\w-]/g, "").slice(0, 40);
         log(action, { tester: who, job: jobId, addon: addonId, format: payload.format, request: payload.request, source: payload.source });
       } else {
         payload.id = addonId;
@@ -148,6 +149,7 @@ export async function POST(request) {
         payload.user = who;
         payload.source = String(form.get("source") || "").slice(0, 10);
         payload.blocks = numbers(form.get("blocks"));
+        payload.client_key = String(form.get("client_key") || "").replace(/[^\w-]/g, "").slice(0, 40);
         log(action, { tester: who, job: jobId, addon: addonId, request: payload.request, source: payload.source, blocks: payload.blocks });
       }
       if (action === "task") {

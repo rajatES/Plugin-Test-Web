@@ -98,26 +98,52 @@
             .replace(/\s+/g, ' ').trim().toLowerCase();
     }
 
+    var RETRYABLE = { status: true, task: true, play: true, render: true, revise: true, more: true, play_make: true };
+    var KEYED = { revise: true, more: true, play_make: true };
+    var RETRY_WAITS = [1000, 2500, 5000];
+
+    function pause(ms) {
+        return new Promise(function (resolve) { window.setTimeout(resolve, ms); });
+    }
+
     function request(action, data) {
-        var fd = new FormData();
-        fd.append('action', 'stats_enhancer_' + action);
-        fd.append('nonce', S.nonce);
-        fd.append('post_id', S.postId);
-        Object.keys(data || {}).forEach(function (k) {
-            fd.append(k, data[k]);
-        });
-        return fetch(S.ajaxUrl, { method: 'POST', body: fd, credentials: 'same-origin' })
-            .then(function (r) {
-                return r.json().catch(function () {
-                    throw new Error('The server returned an unreadable response (HTTP ' + r.status + ').');
-                });
-            })
-            .then(function (j) {
-                if (!j || !j.success) {
-                    throw new Error((j && j.data && j.data.message) || 'Request failed.');
-                }
-                return j.data;
+        var fields = Object.assign({}, data || {});
+        if (KEYED[action] && !fields.client_key) {
+            fields.client_key = 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+        }
+        var attempt = 0;
+        var again = function (err) {
+            if (RETRYABLE[action] && attempt < RETRY_WAITS.length) {
+                return pause(RETRY_WAITS[attempt++]).then(send);
+            }
+            throw err;
+        };
+        var send = function () {
+            var fd = new FormData();
+            fd.append('action', 'stats_enhancer_' + action);
+            fd.append('nonce', S.nonce);
+            fd.append('post_id', S.postId);
+            Object.keys(fields).forEach(function (k) {
+                fd.append(k, fields[k]);
             });
+            return fetch(S.ajaxUrl, { method: 'POST', body: fd, credentials: 'same-origin' })
+                .then(function (r) {
+                    if (r.status === 502 || r.status === 503 || r.status === 504) {
+                        return again(new Error('The server is busy (HTTP ' + r.status + '). Try again in a minute.'));
+                    }
+                    return r.json().catch(function () {
+                        throw new Error('The server returned an unreadable response (HTTP ' + r.status + ').');
+                    });
+                }, function () {
+                    return again(new Error('Couldn\u2019t reach the server. Check your connection and try again.'));
+                });
+        };
+        return send().then(function (j) {
+            if (!j || !j.success) {
+                throw new Error((j && j.data && j.data.message) || 'Request failed.');
+            }
+            return j.data;
+        });
     }
 
     function storageGet(key) {
