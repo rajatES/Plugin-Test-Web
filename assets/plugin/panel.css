@@ -52,6 +52,40 @@
   max-width: 62em;
 }
 
+.se-head-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.se-head-actions .se-btn[hidden],
+.se-runs[hidden] {
+  display: none;
+}
+
+.se-runs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 16px;
+  font-size: 13px;
+  color: var(--se-muted);
+}
+
+.se-runs-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--se-ink);
+}
+
+.se-panel .se-runs-select {
+  width: auto;
+  padding: 4px 8px;
+  font-size: 13px;
+}
+
 .se-sub,
 .se-why,
 .se-focus-hint,
@@ -634,6 +668,10 @@
     flex-direction: column;
     align-items: stretch;
     gap: 12px;
+  }
+
+  .se-head-actions .se-btn {
+    flex: 1;
   }
 
   .se-cards,

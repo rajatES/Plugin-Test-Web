@@ -10,7 +10,10 @@
     var runBtn = document.getElementById('se-run');
     var statusEl = document.getElementById('se-status');
     var resultsEl = document.getElementById('se-results');
-    var state = { job: S.jobId || '', result: null, polling: false, startedAt: 0, task: false, tab: 'all' };
+    var state = { job: S.jobId || '', result: null, polling: false, startedAt: 0, task: false, tab: 'all', reused: false };
+    var freshBtn = null;
+    var runsEl = null;
+    var runsKey = 'se-runs-' + S.postId;
     var used = {};
     (S.used || []).forEach(function (u) {
         if (u && u.job_id && u.addon_id) {
@@ -204,6 +207,67 @@
     function setBusy(busy) {
         runBtn.disabled = busy || panel.getAttribute('data-configured') !== '1';
         runBtn.textContent = busy ? 'Working…' : (state.result ? 'Run again' : 'Find add-ons');
+        if (freshBtn) {
+            freshBtn.disabled = runBtn.disabled;
+        }
+        renderRuns();
+    }
+
+    function runList() {
+        var list = (storageGet(runsKey) || []).filter(function (id) { return typeof id === 'string' && id; });
+        return list.sort().reverse();
+    }
+
+    function addRun(id) {
+        if (!id) {
+            return;
+        }
+        var list = runList();
+        if (list.indexOf(id) < 0) {
+            list.push(id);
+        }
+        storageSet(runsKey, list.sort().reverse().slice(0, 12));
+    }
+
+    function runTime(id) {
+        var m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})/.exec(id || '');
+        if (!m) {
+            return id;
+        }
+        var d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]));
+        return d.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    }
+
+    function renderRuns() {
+        if (!runsEl || !freshBtn) {
+            return;
+        }
+        freshBtn.hidden = !state.job;
+        var list = runList();
+        runsEl.innerHTML = '';
+        runsEl.hidden = !state.job || list.length < 2;
+        if (runsEl.hidden) {
+            return;
+        }
+        var sel = h('select', { class: 'se-input se-runs-select', 'aria-label': 'Run to show' }, list.map(function (id, i) {
+            return h('option', { value: id, selected: id === state.job, text: runTime(id) + (i === 0 ? ' (latest)' : '') });
+        }));
+        sel.disabled = state.polling;
+        sel.addEventListener('change', function () { showRun(sel.value); });
+        runsEl.appendChild(h('label', { class: 'se-runs-label' }, [h('span', { text: 'Showing the run from' }), sel]));
+        runsEl.appendChild(h('span', { text: list.length + ' runs of this article. Switch between them to compare; Run fresh adds a new one made by the latest version of the tool.' }));
+    }
+
+    function showRun(id) {
+        if (!id || id === state.job || state.polling) {
+            return;
+        }
+        state.job = id;
+        state.result = null;
+        state.startedAt = 0;
+        state.reused = false;
+        resultsEl.innerHTML = '';
+        poll();
     }
 
     function start(fresh) {
@@ -225,6 +289,8 @@
         }).then(function (r) {
             state.job = r.job_id;
             state.startedAt = Date.now();
+            state.reused = !!r.reused;
+            addRun(r.job_id);
             poll();
         }).catch(function (e) {
             setBusy(false);
@@ -255,6 +321,10 @@
             state.result = r;
             setBusy(false);
             render();
+            if (state.reused && r.status === 'done') {
+                setStatus('This is the saved result from ' + runTime(state.job) + ': the article hasn’t changed since that run. Use Run fresh for a new run made by the latest version of the tool.', 'info');
+            }
+            state.reused = false;
         }).catch(function (e) {
             state.polling = false;
             setBusy(false);
@@ -388,9 +458,7 @@
             }));
         }
         resultsEl.appendChild(h('p', { class: 'se-foot' }, [
-            'Timelines, quotes and stat lines use only what the article says. Statistics come from the ES stats service (MySportsFeeds, nflverse, Retrosheet) and are computed by code, not written by AI. ',
-            h('button', { type: 'button', class: 'se-link', text: 'Run fresh', onclick: function () { start(true); } }),
-            ' ignores the saved result.'
+            'Timelines, quotes and stat lines use only what the article says. Statistics come from the ES stats service (MySportsFeeds, nflverse, Retrosheet) and are computed by code, not written by AI.'
         ]));
     }
 
@@ -1902,7 +1970,22 @@
     }
     focusEl.addEventListener('input', function () { storageSet(focusKey, focusEl.value); });
 
+    freshBtn = h('button', {
+        type: 'button', class: 'se-btn', id: 'se-fresh', text: 'Run fresh', hidden: true,
+        title: 'Run the article again from scratch with the latest version of the tool. Earlier runs stay available to compare.'
+    });
+    var actions = h('div', { class: 'se-head-actions' });
+    runBtn.parentNode.insertBefore(actions, runBtn);
+    actions.appendChild(runBtn);
+    actions.appendChild(freshBtn);
+    runsEl = h('div', { class: 'se-runs', hidden: true });
+    statusEl.parentNode.insertBefore(runsEl, statusEl);
+    if (state.job) {
+        addRun(state.job);
+    }
+
     runBtn.addEventListener('click', function () { start(false); });
+    freshBtn.addEventListener('click', function () { start(true); });
     setBusy(false);
     if (state.job) {
         poll();
