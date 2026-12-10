@@ -111,6 +111,24 @@ export async function POST(request) {
       log(form.get("copy") ? "copy" : "insert", { tester: who, job: jobId, addon: addonId, template: addon.template });
       return ok({ id: Date.now() % 1000000, url, full: url, width: img.width || null, height: img.height || null });
     }
+    if (action === "download_image") {
+      const st = await call("status", { job_id: jobId }, 20000);
+      const addon = (st.addons || []).find((a) => a.id === addonId);
+      if (!addon) {
+        return fail("That graphic is no longer available. Run the tool again.");
+      }
+      const img = addon.image || {};
+      const key = /^img\/([\w-]+)\/([\w-]+\.png)$/.exec(img.key || "");
+      if (!key) {
+        return fail("This graphic has no picture to download.");
+      }
+      const text = addon.text || {};
+      const words = [text.headline, text.headline_accent].filter(Boolean).join(" ") || text.kicker || addon.template || "graphic";
+      const slug = String(words).toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "graphic";
+      const name = `${slug}-${addonId.toLowerCase().replace(/[^a-z0-9]/g, "")}.png`;
+      log("download", { tester: who, job: jobId, addon: addonId, template: addon.template });
+      return ok({ url: `/api/image?job=${key[1]}&file=${key[2]}&download=1&name=${encodeURIComponent(name)}`, name });
+    }
     if (action === "play" || action === "play_undo" || action === "play_make") {
       if (!jobId) {
         return fail("No job.");

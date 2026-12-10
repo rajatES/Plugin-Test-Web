@@ -23,9 +23,12 @@ export async function GET(request) {
     if (!r.ok) {
       return plain("This picture is no longer stored. Pictures are kept for 90 days.", 404);
     }
-    return new Response(await r.arrayBuffer(), {
-      headers: { "Content-Type": "image/png", "Cache-Control": "private, max-age=2592000, immutable" },
-    });
+    const headers = { "Content-Type": "image/png", "Cache-Control": "private, max-age=2592000, immutable" };
+    if (query.get("download")) {
+      const name = /^[a-z0-9-]{1,80}\.png$/.test(query.get("name") || "") ? query.get("name") : file;
+      headers["Content-Disposition"] = `attachment; filename="${name}"`;
+    }
+    return new Response(await r.arrayBuffer(), { headers });
   } catch {
     return plain("The picture could not be loaded. Try again.", 502);
   }

@@ -1657,6 +1657,11 @@
                 type: 'button', class: 'se-btn', text: 'Copy HTML',
                 onclick: function (ev) { copyHtml(a, ev.target, msg); }
             }),
+            a.image ? h('button', {
+                type: 'button', class: 'se-btn', text: 'Download PNG',
+                title: 'Save the graphic as a full-size PNG to upload to WordPress yourself.',
+                onclick: function (ev) { downloadPng(a, ev.target, msg); }
+            }) : null,
             h('button', {
                 type: 'button', class: 'se-link', text: 'Dismiss',
                 onclick: function () {
@@ -1923,6 +1928,22 @@
     }
 
     var savedImages = {};
+
+    function downloadPng(a, btn, msg) {
+        btn.disabled = true;
+        showMsg(msg, 'Preparing the PNG…');
+        request('download_image', { job_id: state.job, addon_id: a.id }).then(function (r) {
+            btn.disabled = false;
+            var link = h('a', { href: r.url, download: r.name || 'graphic.png', hidden: true });
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            showMsg(msg, 'Downloaded. Upload it to the WordPress media library to use it in an article.', 'ok');
+        }).catch(function (e) {
+            btn.disabled = false;
+            showMsg(msg, e.message, 'error');
+        });
+    }
 
     function copyHtml(a, btn, msg) {
         if (a.kind === 'table' || !a.image) {
