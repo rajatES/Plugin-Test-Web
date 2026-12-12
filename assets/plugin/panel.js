@@ -206,9 +206,13 @@
 
     function setBusy(busy) {
         runBtn.disabled = busy || panel.getAttribute('data-configured') !== '1';
-        runBtn.textContent = busy ? 'Working…' : (state.result ? 'Run again' : 'Find add-ons');
+        runBtn.textContent = busy ? 'Working…' : (state.result ? 'Run again with this brief' : 'Make graphics');
         if (freshBtn) {
             freshBtn.disabled = runBtn.disabled;
+        }
+        if (skipBtn) {
+            skipBtn.disabled = runBtn.disabled;
+            skipBtn.hidden = !!state.job;
         }
         renderRuns();
     }
@@ -270,7 +274,7 @@
         poll();
     }
 
-    function start(fresh) {
+    function start(fresh, skip) {
         var data = editorData();
         if (!String(data.content).replace(/<[^>]*>/g, '').trim()) {
             setStatus('Write the article first: the tool needs the text to work from.', 'error');
@@ -283,7 +287,7 @@
             content: data.content,
             categories: data.categories,
             tags: data.tags,
-            focus: focusEl ? focusEl.value.trim() : '',
+            focus: focusEl && !skip ? focusEl.value.trim() : '',
             photo_id: data.photo || '',
             fresh: fresh ? '1' : ''
         }).then(function (r) {
@@ -937,7 +941,7 @@
             lines.push(h('p', { class: 'se-sum-line' }, [h('strong', { text: 'Angle: ' }), r.angle]));
         }
         if (r.focus) {
-            lines.push(h('p', { class: 'se-sum-line' }, [h('strong', { text: 'Your focus: ' }), r.focus]));
+            lines.push(h('p', { class: 'se-sum-line' }, [h('strong', { text: 'Your brief: ' }), r.focus]));
         }
         if (r.story_only) {
             lines.push(h('p', { class: 'se-sum-line', text: 'No stats cover this story, so everything here comes from the article itself.' }));
@@ -1674,6 +1678,9 @@
         ]);
 
         var badges = [];
+        if (!a.request && a.spec && a.spec.asked && state.result && state.result.focus) {
+            badges.push(h('p', { class: 'se-badge se-badge-request', text: 'From your brief' }));
+        }
         if (a.request) {
             badges.push(h('p', { class: 'se-badge se-badge-request' }, [
                 h('strong', { text: a.replaces ? 'Changed: ' : 'You asked: ' }), '“' + a.request + '” ',
@@ -1969,34 +1976,84 @@
         });
     }
 
+    // Step 1: the writer's brief, written before anything is made. The service plans the data, pulls the stats and
+    // designs the whole set from it (sent as "focus", the field the service has always read).
+    var BRIEF_MAX = 2000;
+    var BRIEF_IDEAS = [
+        { label: 'This season vs. past seasons', text: 'Set his numbers this season against his last three seasons, then show where he ranks among his peers.' },
+        { label: 'Timeline of the whole story', text: 'A timeline of how this unfolded, from where it began to now, with the numbers at each step.' },
+        { label: 'Compare players side by side', text: 'Compare … and … side by side on the same stats, this season and over their careers.' },
+        { label: 'Where he ranks', text: 'Show where he ranks among players at his position this season.' },
+        { label: 'Use my figures', text: 'Use these figures: …' },
+        { label: 'Only data graphics', text: 'Only data graphics: no timelines or quote boards.' },
+        { label: 'Two graphics at most', text: 'Two graphics at most.' }
+    ];
     var focusEl = document.getElementById('se-focus');
+    var briefCount = h('span', { class: 'se-brief-count' });
+    var skipBtn = h('button', { type: 'button', class: 'se-link se-brief-skip', text: 'Skip and let the tool choose' });
+
+    function briefCounted() {
+        var n = focusEl.value.length;
+        briefCount.textContent = n ? n + ' / ' + BRIEF_MAX : '';
+    }
+
+    function addIdea(text) {
+        var cur = focusEl.value.replace(/\s+$/, '');
+        focusEl.value = (cur ? cur + '\n' : '') + text;
+        var from = focusEl.value.length - text.length;
+        var gap = focusEl.value.indexOf('…', from);
+        focusEl.focus();
+        focusEl.setSelectionRange(gap >= 0 ? gap : focusEl.value.length, gap >= 0 ? gap + 1 : focusEl.value.length);
+        storageSet(focusKey, focusEl.value);
+        briefCounted();
+        if (statusEl.textContent.indexOf('Start with step 1') === 0) {
+            setStatus('');
+        }
+    }
+
     if (!focusEl) {
         focusEl = h('textarea', {
-            id: 'se-focus', rows: '2', class: 'se-input', maxlength: '1200',
-            placeholder: 'e.g. “the final drive”, “the week-by-week fallout from the trade”, “compare with the 2022 Cardinals: 1-3, 15.5 points a game”'
+            id: 'se-focus', rows: '4', class: 'se-input se-brief-input', maxlength: String(BRIEF_MAX),
+            placeholder: 'e.g. “Compare Penix and Jones side by side on passer rating, this season and over their careers. No playoff odds.” or “Show how much Carter has improved since his rookie year.”'
         });
-        var head = panel.querySelector('.se-head');
-        var wrap = h('label', { class: 'se-focus' }, [
-            h('span', { class: 'se-focus-label', text: 'Focus (optional)' }),
-            h('span', { class: 'se-focus-hint', text: 'Tell the tool what the graphics should be about: a moment, an angle, a comparison. You can list your own facts or figures.' }),
-            focusEl
-        ]);
-        if (head && head.parentNode) {
-            head.parentNode.insertBefore(wrap, head.nextSibling);
-        }
+    }
+    var head = panel.querySelector('.se-head');
+    var actions = h('div', { class: 'se-head-actions se-brief-actions' });
+    var brief = h('div', { class: 'se-brief' }, [
+        h('div', { class: 'se-brief-head' }, [
+            h('span', { class: 'se-step', text: 'Step 1' }),
+            h('label', { class: 'se-focus-label', for: 'se-focus', text: 'What should the graphics show?' })
+        ]),
+        h('span', { class: 'se-focus-hint', text: 'Tell the tool before it starts: the graphics, comparisons and stats you want, numbers of your own to use, and what to leave out. It plans the data and designs every graphic from this.' }),
+        focusEl,
+        h('div', { class: 'se-brief-row' }, [
+            h('div', { class: 'se-chips se-brief-ideas' }, BRIEF_IDEAS.map(function (x) {
+                return h('button', { type: 'button', class: 'se-chip', text: '+ ' + x.label, title: x.text, onclick: function () { addIdea(x.text); } });
+            })),
+            briefCount
+        ]),
+        h('div', { class: 'se-brief-go' }, [actions, skipBtn])
+    ]);
+    if (head && head.parentNode) {
+        head.parentNode.insertBefore(brief, head.nextSibling);
     }
     var focusKey = 'se-focus-' + S.postId;
     if (!focusEl.value) {
         focusEl.value = storageGet(focusKey) || '';
     }
-    focusEl.addEventListener('input', function () { storageSet(focusKey, focusEl.value); });
+    focusEl.addEventListener('input', function () {
+        storageSet(focusKey, focusEl.value);
+        briefCounted();
+        if (statusEl.textContent.indexOf('Start with step 1') === 0) {
+            setStatus('');
+        }
+    });
+    briefCounted();
 
     freshBtn = h('button', {
         type: 'button', class: 'se-btn', id: 'se-fresh', text: 'Run fresh', hidden: true,
         title: 'Run the article again from scratch with the latest version of the tool. Earlier runs stay available to compare.'
     });
-    var actions = h('div', { class: 'se-head-actions' });
-    runBtn.parentNode.insertBefore(actions, runBtn);
     actions.appendChild(runBtn);
     actions.appendChild(freshBtn);
     runsEl = h('div', { class: 'se-runs', hidden: true });
@@ -2005,8 +2062,18 @@
         addRun(state.job);
     }
 
-    runBtn.addEventListener('click', function () { start(false); });
+    function briefFirst() {
+        if (state.job || focusEl.value.trim()) {
+            return true;
+        }
+        setStatus('Start with step 1: write what the graphics should show, or choose “Skip and let the tool choose”.', 'error');
+        focusEl.focus();
+        return false;
+    }
+
+    runBtn.addEventListener('click', function () { if (briefFirst()) { start(false); } });
     freshBtn.addEventListener('click', function () { start(true); });
+    skipBtn.addEventListener('click', function () { start(false, true); });
     setBusy(false);
     if (state.job) {
         poll();

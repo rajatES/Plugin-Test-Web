@@ -64,7 +64,7 @@ export async function POST(request) {
         post_id: `test-${postId}`,
         site: "stats-enhancer-test-site",
         user: who,
-        focus: String(form.get("focus") || "").slice(0, 1200),
+        focus: String(form.get("focus") || "").slice(0, 2000),
         photo: photo && typeof photo.url === "string" ? { url: photo.url.slice(0, 500), caption: String(photo.caption || "").slice(0, 800) } : null,
         fresh: Boolean(form.get("fresh")),
       }, 30000);
