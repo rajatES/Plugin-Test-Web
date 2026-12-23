@@ -147,12 +147,47 @@ export async function POST(request) {
       }
       return ok(await call(action, payload, 30000));
     }
+    if (action === "play_publish" || action === "image_publish") {
+      if (!jobId) {
+        return fail("No job.");
+      }
+      log(action, { tester: who, job: jobId, addon: addonId });
+      return ok(await call(action, { job_id: jobId, [action === "play_publish" ? "id" : "addon_id"]: addonId }, 55000));
+    }
     if (action === "line") {
       if (!jobId) {
         return fail("No job.");
       }
       log(action, { tester: who, job: jobId, line: addonId });
       return ok(await call(action, { job_id: jobId, id: addonId.slice(0, 40) }, 55000));
+    }
+    if (action === "edit" || action === "story") {
+      if (!jobId) {
+        return fail("No job.");
+      }
+      const raw = String(form.get("change") || "{}");
+      if (raw.length > 60000) {
+        return fail("That is too much to change at once.");
+      }
+      let change = {};
+      try {
+        change = JSON.parse(raw);
+      } catch {
+        change = {};
+      }
+      if (!change || typeof change !== "object" || Array.isArray(change)) {
+        change = {};
+      }
+      log(action, { tester: who, job: jobId, addon: addonId, parts: Object.keys(change) });
+      return ok(await call(action, action === "edit" ? { job_id: jobId, addon_id: addonId, change } : { job_id: jobId, change }, 55000));
+    }
+    if (action === "story_ask") {
+      if (!jobId) {
+        return fail("No job.");
+      }
+      const request = String(form.get("request") || "").slice(0, 1200);
+      log(action, { tester: who, job: jobId, request });
+      return ok(await call(action, { job_id: jobId, request, user: who, client_key: String(form.get("client_key") || "").replace(/[^\w-]/g, "").slice(0, 40) }, 30000));
     }
     if (action === "revise" || action === "more" || action === "undo" || action === "task") {
       if (!jobId) {
