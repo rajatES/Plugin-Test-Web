@@ -125,7 +125,8 @@ export async function POST(request) {
       const text = addon.text || {};
       const words = [text.headline, text.headline_accent].filter(Boolean).join(" ") || text.kicker || addon.template || "graphic";
       const slug = String(words).toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "graphic";
-      const name = `${slug}-${addonId.toLowerCase().replace(/[^a-z0-9]/g, "")}.png`;
+      // Ends in the picture's own name (stats-enhancer-<type>-<id>-<hash>.png): the site knows a graphic by it and measures it.
+      const name = `${slug}-${key[2]}`;
       log("download", { tester: who, job: jobId, addon: addonId, template: addon.template });
       return ok({ url: `/api/image?job=${key[1]}&file=${key[2]}&download=1&name=${encodeURIComponent(name)}`, name });
     }
