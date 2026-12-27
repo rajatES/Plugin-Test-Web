@@ -430,6 +430,18 @@
   color: var(--se-ink);
 }
 
+.se-src {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--se-ink);
+}
+
+.se-src a {
+  color: inherit;
+  text-decoration: underline;
+}
+
 .se-preview img {
   display: block;
   width: 100%;

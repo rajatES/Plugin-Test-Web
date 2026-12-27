@@ -1304,6 +1304,7 @@
                     h('div', { class: 'se-tags' }, tags.concat([whereChip(a.placement)])),
                     h('p', { class: 'se-card-title', text: titleOf(a) }),
                     a.why ? h('p', { class: 'se-why', text: a.why }) : null,
+                    lookedUp(a),
                     actions,
                     msg
                 ])
@@ -1363,6 +1364,7 @@
                     h('div', { class: 'se-tags' }, tags.concat([whereChip(w.placement)])),
                     h('p', { class: 'se-card-title', text: w.hook }),
                     h('p', { class: 'se-why', text: w.why || PLAY_HELP[w.format] || '' }),
+                    lookedUp(w),
                     h('div', { class: 'se-actions' }, [
                         h('button', {
                             type: 'button', class: 'se-btn se-btn-primary', text: inserted ? 'Inserted ✓' : 'Insert', title: 'Insert at the suggested spot',
@@ -1605,6 +1607,34 @@
         ['story', 'Slideshow'], ['ask', 'Questions and answers'], ['sides', 'Both sides'], ['call', 'Your call'], ['guess', 'Take a guess'],
         ['compare', 'Side by side'], ['chart', 'Interactive chart'], ['rank', 'Where they rank'], ['pace', 'What it takes']
     ];
+    // A graphic or widget built on outside research lists where its facts were looked up, each as a link, so the
+    // writer can open the page and check before publishing.
+    function lookedUp(item) {
+        var seen = {};
+        var links = [];
+        (item.research || []).forEach(function (set) {
+            (set.sources || []).forEach(function (s) {
+                if (!s || !s.url || !/^https?:\/\//.test(s.url) || seen[s.url]) {
+                    return;
+                }
+                seen[s.url] = true;
+                links.push(h('a', { href: s.url, target: '_blank', rel: 'noopener noreferrer', text: s.site || s.host || 'source', title: s.title || s.url }));
+            });
+        });
+        if (!links.length) {
+            return null;
+        }
+        var kids = [h('b', { text: 'Looked up at: ' })];
+        links.forEach(function (a, i) {
+            if (i) {
+                kids.push(', ');
+            }
+            kids.push(a);
+        });
+        kids.push('. Check it before you publish.');
+        return h('p', { class: 'se-src' }, kids);
+    }
+
     var PLAY_HELP = {
         story: 'Readers tap through what happened, step by step.',
         ask: 'Readers open a question and the person’s own words answer.',
@@ -1614,7 +1644,9 @@
         compare: 'Readers see two players, teams or seasons side by side.',
         chart: 'Readers run a finger along the games or seasons.',
         rank: 'Readers see the whole league and find their own team or player.',
-        pace: 'Readers move a slider to see what it takes to get there.'
+        pace: 'Readers move a slider to see what it takes to get there.',
+        quiz: 'Readers answer a few questions and see the facts behind them.',
+        ladder: 'Readers reveal a list one row at a time, from the bottom up.'
     };
     var PLAY_PICKS = {
         story: ['Fewer slides', 'Start earlier', 'Add the quote from …', 'Leave out …'],
