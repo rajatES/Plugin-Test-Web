@@ -107,7 +107,7 @@ ul.blk-content, ol.blk-content { padding-left: 28px; }
 blockquote.blk-content { border-left: 4px solid var(--wp-ink); padding-left: 18px; margin-left: 0; font-style: italic; }
 .blk a { color: var(--wp-accent); }
 .blk figure { margin: 18px 0; }
-.blk img { display: block; max-width: 100%; height: auto; }
+.blk img { display: block; width: auto; max-width: min(100%, 550px); height: auto; margin: 0 auto; }
 .blk figcaption { font-size: 14px; color: #555; text-align: center; margin-top: 8px; outline: none; min-height: 1.4em; }
 .blk figcaption:empty::before { content: "Add caption"; color: #949494; }
 .blk table { width: 100%; border-collapse: collapse; font-size: 16px; }
@@ -160,7 +160,8 @@ blockquote.blk-content { border-left: 4px solid var(--wp-ink); padding-left: 18p
 .preview-article h2 { font-size: 28px; line-height: 1.25; margin: 32px 0 12px; }
 .preview-article h3 { font-size: 22px; margin: 28px 0 10px; }
 .preview-article figure { margin: 24px 0; }
-.preview-article img { display: block; width: 100%; height: auto; }
+/* The live site shows article pictures at most 550px wide, centred. */
+.preview-article img { display: block; width: 100%; max-width: 550px; height: auto; margin: 0 auto; border-radius: 12px; }
 .preview-article figcaption { font-size: 14px; color: var(--es-color-subcopy, #555); margin-top: 8px; }
 .preview-article table { width: 100%; border-collapse: collapse; font-size: 16px; }
 .preview-article th { background: var(--es-color-black-900, #111); color: #fff; text-align: left; padding: 8px; }

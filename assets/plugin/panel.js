@@ -1275,22 +1275,24 @@
         if (a.disputed && a.disputed.length) {
             tags.push(chip('Disputed figure', 'se-tag-warn', 'Uses a figure the data disagrees with. See “Figures to fix”.'));
         }
+        // A table goes in as its ES graphic; the plain table stays one click away.
+        var branded = type === 'table' && !!a.image;
         var actions = h('div', { class: 'se-actions' }, [
             h('button', {
-                type: 'button', class: 'se-btn se-btn-primary', text: inserted ? 'Inserted ✓' : (type === 'table' ? 'Insert table' : 'Insert'),
+                type: 'button', class: 'se-btn se-btn-primary', text: inserted ? 'Inserted ✓' : 'Insert',
                 title: inserted ? 'Insert it again at the suggested spot' : 'Insert at the suggested spot',
                 onclick: function (ev) {
                     if (needsRedraw(a)) {
                         showMsg(msg, 'You have changes you haven’t applied. Press “Apply changes” first.', 'warn');
                         return;
                     }
-                    insert(a, savedInputs(a), 'suggested', ev.target, msg);
+                    insert(a, savedInputs(a), 'suggested', ev.target, msg, branded);
                 }
             }),
             h('button', { type: 'button', class: 'se-btn', text: open ? 'Close' : 'Edit', onclick: function () { toggleOpen(a.id); } }),
             menu('More', [
-                hasBlockEditor() ? ['Insert after selected block', function (b) { insert(a, savedInputs(a), 'selected', b, msg); }] : null,
-                type === 'table' && a.image ? ['Insert as a graphic', function (b) { insert(a, savedInputs(a), 'suggested', b, msg, true); }] : null,
+                hasBlockEditor() ? ['Insert after selected block', function (b) { insert(a, savedInputs(a), 'selected', b, msg, branded); }] : null,
+                branded ? ['Insert as a plain table', function (b) { insert(a, savedInputs(a), 'suggested', b, msg); }, 'Editable cells in your site’s own table style, without the ES design.'] : null,
                 ['Copy HTML', function (b) { copyHtml(a, b, msg); }],
                 a.image ? ['Download PNG', function (b) { downloadPng(a, b, msg); }, 'Save the graphic as a full-size PNG to upload to WordPress yourself.'] : null,
                 a.image ? ['Copy link for A/B test', function (b) { copyImageLink(a, savedInputs(a), b, msg); }, 'A permanent, full-quality link to this graphic, to paste into an A/B test in ES Lab. Nothing to download or upload.'] : null,
@@ -1706,9 +1708,12 @@
         return Math.max(340, Math.min(760, parseInt(w.height, 10) || 520));
     }
 
+    // A little narrower than the article's text, in the middle of it.
+    var WIDGET_WIDTH = 600;
+
     function playFrame(w, src, high, extra) {
         return '<iframe src="' + esc(src) + '" title="' + esc(w.label + ': ' + w.hook) + '" width="100%" height="' + high + '" loading="lazy"'
-            + (extra || '') + ' allow="fullscreen" allowfullscreen style="display:block;width:100%;height:' + high + 'px;border:0"></iframe>';
+            + (extra || '') + ' allow="fullscreen" allowfullscreen style="display:block;width:100%;max-width:' + WIDGET_WIDTH + 'px;height:' + high + 'px;margin:0 auto;border:0"></iframe>';
     }
 
     function playEmbed(w) {
@@ -2417,6 +2422,9 @@
         return line ? line + ' (' + a.source_line + ')' : a.source_line;
     }
 
+    // The width articles show a picture at. The file keeps its full size, so it stays sharp.
+    var GRAPHIC_WIDTH = 550;
+
     function insert(a, inputs, mode, btn, msg, asGraphic) {
         var text = currentText(inputs);
         var caption = text.caption !== undefined ? text.caption : (a.caption || '');
@@ -2445,13 +2453,16 @@
                         alt: alt,
                         caption: esc(caption),
                         sizeSlug: 'full',
+                        align: 'center',
+                        width: GRAPHIC_WIDTH + 'px',
                         linkDestination: 'none'
                     }), mode, a);
                 } else {
-                    var tag = '<img class="size-full wp-image-' + img.id + '" src="' + esc(img.url) + '" alt="' + esc(alt) + '"'
-                        + (img.width ? ' width="' + img.width + '" height="' + img.height + '"' : '') + ' />';
+                    var wide = img.width ? Math.min(img.width, GRAPHIC_WIDTH) : 0;
+                    var tag = '<img class="aligncenter size-full wp-image-' + img.id + '" src="' + esc(img.url) + '" alt="' + esc(alt) + '"'
+                        + (wide ? ' width="' + wide + '" height="' + Math.round(img.height * wide / img.width) + '"' : '') + ' />';
                     classicInsert(caption
-                        ? '[caption id="attachment_' + img.id + '" align="alignnone" width="' + (img.width || 1200) + '"]' + tag + ' ' + esc(caption) + '[/caption]'
+                        ? '[caption id="attachment_' + img.id + '" align="aligncenter" width="' + (wide || GRAPHIC_WIDTH) + '"]' + tag + ' ' + esc(caption) + '[/caption]'
                         : tag);
                 }
                 markUsed(a, btn, msg, 'Inserted. The image is in the media library.');
