@@ -1709,7 +1709,7 @@
     }
 
     // A little narrower than the article's text, in the middle of it.
-    var WIDGET_WIDTH = 600;
+    var WIDGET_WIDTH = 580;
 
     function playFrame(w, src, high, extra) {
         return '<iframe src="' + esc(src) + '" title="' + esc(w.label + ': ' + w.hook) + '" width="100%" height="' + high + '" loading="lazy"'
